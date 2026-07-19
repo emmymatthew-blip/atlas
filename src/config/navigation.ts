@@ -37,8 +37,11 @@ export const protectedRoutes = [
   "/admin",
   "/business/create",
   "/business/dashboard",
+  "/business/quotes",
   "/creator/become",
   "/creator/dashboard",
+  "/quotes",
+  "/quote",
 ] as const;
 
 export const publicRoutes = [

@@ -15,45 +15,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { extractAuthErrorMessage } from "@/features/auth/utils/auth-errors";
+import { postAuthAction } from "@/features/auth/utils/auth-fetch";
 import { safeNextPath } from "@/features/auth/utils/safe-next-path";
-
-async function readAuthPayload(response: Response) {
-  const text = await response.text();
-  if (!text.trim()) {
-    return {
-      ok: false as const,
-      payload: null,
-      message: "Server returned an empty response. Please try again.",
-    };
-  }
-
-  try {
-    const payload = JSON.parse(text) as Record<string, unknown>;
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return {
-        ok: false as const,
-        payload: null,
-        message: "Unexpected server response. Please try again.",
-      };
-    }
-    // Bare `{}` or missing success flag
-    if (!("success" in payload)) {
-      return {
-        ok: false as const,
-        payload,
-        message: "Unexpected server response. Please try again.",
-      };
-    }
-    return { ok: true as const, payload, message: null };
-  } catch {
-    return {
-      ok: false as const,
-      payload: null,
-      message: "Server returned invalid JSON. Please try again.",
-    };
-  }
-}
 
 export function RegisterForm() {
   const router = useRouter();
@@ -70,46 +33,20 @@ export function RegisterForm() {
     setError(null);
 
     try {
-      const response = await fetch("/api/v1/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "signup",
-          email,
-          password,
-          displayName: displayName || undefined,
-        }),
+      const result = await postAuthAction({
+        action: "signup",
+        email,
+        password,
+        displayName: displayName || undefined,
       });
 
-      const parsed = await readAuthPayload(response);
-      if (!parsed.ok) {
-        const message =
-          typeof parsed.message === "string" && parsed.message.trim()
-            ? parsed.message
-            : "Unable to create your account.";
-        setError(message);
-        toast.error(message);
+      if (!result.ok) {
+        setError(result.message);
+        toast.error(result.message);
         return;
       }
 
-      const payload = parsed.payload;
-
-      if (!response.ok || payload.success !== true) {
-        const message = extractAuthErrorMessage(
-          payload,
-          "Unable to create your account.",
-        );
-        setError(message);
-        toast.error(message);
-        return;
-      }
-
-      const data = (payload.data ?? null) as {
-        emailConfirmationRequired?: boolean;
-        sessionEstablished?: boolean;
-        userId?: string;
-      } | null;
-
+      const data = result.data;
       if (!data?.userId) {
         const message =
           "Account response was incomplete. Try signing in, or register again.";
@@ -119,7 +56,9 @@ export function RegisterForm() {
       }
 
       if (data.emailConfirmationRequired || !data.sessionEstablished) {
-        toast.success("Check your email to confirm your account, then sign in.");
+        toast.success(
+          "Check your email to confirm your account, then sign in.",
+        );
         router.push("/login");
         router.refresh();
         return;
@@ -138,15 +77,17 @@ export function RegisterForm() {
   }
 
   return (
-    <Card className="border-border/70 shadow-[var(--shadow-soft)]">
-      <CardHeader>
-        <CardTitle className="font-display text-2xl">Create account</CardTitle>
-        <CardDescription>
-          Join Atlas and start discovering what matters.
+    <Card className="border-border/60 bg-card/80 shadow-[var(--shadow-soft)] backdrop-blur-sm">
+      <CardHeader className="space-y-2 pb-2">
+        <CardTitle className="font-display text-2xl tracking-tight">
+          Create account
+        </CardTitle>
+        <CardDescription className="text-[0.9375rem] leading-relaxed">
+          Join Atlas and publish what people nearby should discover.
         </CardDescription>
       </CardHeader>
-      <form onSubmit={onSubmit}>
-        <CardContent className="space-y-4">
+      <form onSubmit={onSubmit} noValidate>
+        <CardContent className="space-y-4 pt-2">
           <div className="space-y-2">
             <Label htmlFor="displayName">Display name</Label>
             <Input
@@ -156,6 +97,7 @@ export function RegisterForm() {
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="Alex"
+              className="h-11 rounded-xl"
             />
           </div>
           <div className="space-y-2">
@@ -164,14 +106,22 @@ export function RegisterForm() {
               id="email"
               type="email"
               autoComplete="email"
+              inputMode="email"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@gmail.com"
+              placeholder="you@example.com"
+              className="h-11 rounded-xl"
+              aria-invalid={error ? true : undefined}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="password">Password</Label>
+              <span className="text-xs text-muted-foreground">
+                At least 8 characters
+              </span>
+            </div>
             <Input
               id="password"
               type="password"
@@ -180,17 +130,26 @@ export function RegisterForm() {
               minLength={8}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="At least 8 characters"
+              placeholder="••••••••"
+              className="h-11 rounded-xl"
+              aria-invalid={error ? true : undefined}
             />
           </div>
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p
+              className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
         </CardContent>
-        <CardFooter className="flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={loading}>
+        <CardFooter className="flex flex-col gap-3 pt-2">
+          <Button
+            type="submit"
+            className="h-11 w-full rounded-xl"
+            disabled={loading}
+          >
             {loading ? "Creating account…" : "Create account"}
           </Button>
           {loading ? (
@@ -201,8 +160,12 @@ export function RegisterForm() {
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{" "}
             <Link
-              href="/login"
-              className="text-foreground underline-offset-4 hover:underline"
+              href={
+                searchParams.get("next")
+                  ? `/login?next=${encodeURIComponent(searchParams.get("next")!)}`
+                  : "/login"
+              }
+              className="font-medium text-foreground underline-offset-4 hover:underline"
             >
               Sign in
             </Link>

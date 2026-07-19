@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Images,
   Loader2,
+  RotateCcw,
   Star,
   X,
 } from "lucide-react";
@@ -19,6 +20,10 @@ export type CreateDraftMedia = UploadedMedia & {
   localId: string;
   previewUrl: string;
   uploading?: boolean;
+  /** Set when upload failed; item kept for retry. */
+  error?: string | null;
+  /** Original file retained for retry (not serialized to drafts). */
+  file?: File | null;
 };
 
 type ListingPhotoUploaderProps = {
@@ -72,42 +77,78 @@ export function ListingPhotoUploader({
             type: "IMAGE" as const,
             sortOrder: prev.length,
             uploading: true,
+            error: null,
+            file,
           },
         ];
       });
 
-      const form = new FormData();
-      form.set("file", file);
-      form.set("bucket", "discoveries");
-
-      try {
-        const response = await fetch("/api/v1/media/upload", {
-          method: "POST",
-          body: form,
-        });
-        const payload = await response.json();
-        if (!response.ok || !payload.success) {
-          throw new Error(payload?.error?.message ?? "Upload failed");
-        }
-        setMedia((prev) =>
-          prev.map((item) =>
-            item.localId === localId
-              ? {
-                  ...item,
-                  ...payload.data,
-                  localId,
-                  previewUrl: payload.data.url || previewUrl,
-                  uploading: false,
-                }
-              : item,
-          ),
-        );
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Upload failed");
-        setMedia((prev) => prev.filter((item) => item.localId !== localId));
-        URL.revokeObjectURL(previewUrl);
-      }
+      await uploadOne(localId, file, previewUrl);
     }
+  }
+
+  async function uploadOne(
+    localId: string,
+    file: File,
+    previewUrl: string,
+  ) {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("bucket", "discoveries");
+
+    setMedia((prev) =>
+      prev.map((item) =>
+        item.localId === localId
+          ? { ...item, uploading: true, error: null }
+          : item,
+      ),
+    );
+
+    try {
+      const response = await fetch("/api/v1/media/upload", {
+        method: "POST",
+        body: form,
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload?.error?.message ?? "Upload failed");
+      }
+      setMedia((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? {
+                ...item,
+                ...payload.data,
+                localId,
+                previewUrl: payload.data.url || previewUrl,
+                uploading: false,
+                error: null,
+                file: null,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Upload failed";
+      toast.error(message);
+      setMedia((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? { ...item, uploading: false, error: message }
+            : item,
+        ),
+      );
+    }
+  }
+
+  async function retryUpload(localId: string) {
+    const item = media.find((m) => m.localId === localId);
+    if (!item?.file) {
+      toast.error("Original file unavailable — please re-add the photo");
+      return;
+    }
+    await uploadOne(localId, item.file, item.previewUrl);
   }
 
   function removeAt(localId: string) {
@@ -261,6 +302,21 @@ export function ListingPhotoUploader({
                 {item.uploading ? (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/45">
                     <Loader2 className="size-4 animate-spin text-white" />
+                  </div>
+                ) : null}
+                {item.error ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/55 px-1">
+                    <p className="text-center text-[10px] font-medium text-white">
+                      Failed
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void retryUpload(item.localId)}
+                      className="inline-flex items-center gap-1 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-semibold text-foreground"
+                    >
+                      <RotateCcw className="size-2.5" />
+                      Retry
+                    </button>
                   </div>
                 ) : null}
                 {index === 0 ? (

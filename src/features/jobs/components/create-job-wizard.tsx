@@ -1,37 +1,50 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
   Briefcase,
   Check,
   Clock,
   GraduationCap,
-  Loader2,
   Sparkles,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DiscoveryCardFrame } from "@/features/discovery/components/discovery-card-frame";
 import {
   AtlasLocationPicker,
   CategoryPicker,
   CreateContactFields,
+  CreateDraftBanner,
+  CreateHeader,
+  CreateLayout,
+  CreateProgress,
+  CreatePreviewCard,
+  CreatePublishStages,
+  CreateReview,
   CreateSectionCard,
+  CreateSuccess,
   ListingPhotoUploader,
+  buildListingChecklist,
+  mediaPayload,
+  mediaReady as isMediaReady,
+  EVENT_STYLE_SECTIONS,
+  publishJson,
+  sectionLabel,
+  useCreateDraft,
+  useCreateOptions,
+  useCreateWizard,
+  useUnsavedChanges,
   type AtlasLocationValue,
   type CreateDraftMedia,
+  type CreateListingBaseDraft,
+  type CreateSectionId,
 } from "@/features/create";
 import { formatPrice } from "@/lib/format";
 import { formatSalaryRange } from "@/features/jobs/schemas";
 import { cn } from "@/lib/utils";
-
-type Option = { id: string; name: string; ownerId?: string; whatsapp?: string | null };
-type Phase = "edit" | "review";
 
 const EMPLOYMENT_TYPES = [
   {
@@ -85,12 +98,21 @@ const REQUIREMENT_PRESETS = [
   "Immediate start",
 ] as const;
 
+type JobDraft = CreateListingBaseDraft & {
+  company: string;
+  employmentType: (typeof EMPLOYMENT_TYPES)[number]["value"];
+  experienceLevel: (typeof EXPERIENCE_LEVELS)[number]["value"];
+  salaryMin: string;
+  salaryMax: string;
+  requirementTags: string[];
+  requirementsExtra: string;
+  expiresAt: string;
+};
+
 export function CreateJobWizard() {
-  const router = useRouter();
-  const [phase, setPhase] = useState<Phase>("edit");
-  const [categories, setCategories] = useState<Option[]>([]);
-  const [businesses, setBusinesses] = useState<Option[]>([]);
-  const [currentUserId, setCurrentUserId] = useState("");
+  const { ownedBusinesses } = useCreateOptions();
+  const wizard = useCreateWizard({ sections: EVENT_STYLE_SECTIONS });
+
   const [media, setMedia] = useState<CreateDraftMedia[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -109,15 +131,9 @@ export function CreateJobWizard() {
   const [whatsapp, setWhatsapp] = useState("");
   const [showWhatsApp, setShowWhatsApp] = useState(true);
   const [expiresAt, setExpiresAt] = useState("");
-  const [publishing, setPublishing] = useState(false);
 
-  const ownedBusinesses = useMemo(
-    () => businesses.filter((b) => b.ownerId === currentUserId),
-    [businesses, currentUserId],
-  );
-  const locationId = geo?.locationId ?? "";
   const selectedBusiness = ownedBusinesses.find((item) => item.id === businessId);
-  const mediaReady = media.every((item) => !item.uploading && item.url);
+  const locationId = geo?.locationId ?? "";
   const requirementsText = [
     ...requirementTags,
     requirementsExtra.trim(),
@@ -131,20 +147,52 @@ export function CreateJobWizard() {
     currency: "NGN",
   });
 
+  const mediaOk = isMediaReady(media, false);
+  const titleOk = title.trim().length >= 3;
+  const descriptionOk = description.trim().length >= 10;
+  const companyOk = company.trim().length >= 2;
+  const contactOk =
+    whatsapp.trim().length >= 7 && showWhatsApp && Boolean(expiresAt);
+  const canReview =
+    mediaOk &&
+    titleOk &&
+    descriptionOk &&
+    companyOk &&
+    Boolean(locationId) &&
+    contactOk;
+
+  const completed = useMemo(() => {
+    const ids: CreateSectionId[] = [];
+    if (mediaOk) ids.push("media");
+    if (titleOk && descriptionOk && companyOk) ids.push("basics");
+    if (categoryId) ids.push("category");
+    if (locationId) ids.push("location");
+    if (businessId) ids.push("business");
+    if (employmentType && experienceLevel) ids.push("details");
+    if (salaryMin || salaryMax) ids.push("pricing");
+    if (contactOk) ids.push("contact");
+    if (canReview) ids.push("review");
+    return ids;
+  }, [
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    companyOk,
+    categoryId,
+    locationId,
+    businessId,
+    employmentType,
+    experienceLevel,
+    salaryMin,
+    salaryMax,
+    contactOk,
+    canReview,
+  ]);
+
+  const syncCompleted = wizard.syncCompleted;
   useEffect(() => {
-    void Promise.all([
-      fetch("/api/v1/meta/create-options").then((r) => r.json()),
-      fetch("/api/v1/me")
-        .then((r) => r.json())
-        .catch(() => null),
-    ]).then(([options, me]) => {
-      if (options.success) {
-        setCategories(options.data.categories ?? []);
-        setBusinesses(options.data.businesses ?? []);
-      }
-      if (me?.success && me.data?.id) setCurrentUserId(me.data.id);
-    });
-  }, []);
+    syncCompleted(completed);
+  }, [completed, syncCompleted]);
 
   useEffect(() => {
     if (businessId && selectedBusiness?.whatsapp && !whatsapp) {
@@ -155,15 +203,92 @@ export function CreateJobWizard() {
     }
   }, [businessId, selectedBusiness, whatsapp, company]);
 
-  const canReview =
-    mediaReady &&
-    title.trim().length >= 3 &&
-    description.trim().length >= 10 &&
-    company.trim().length >= 2 &&
-    Boolean(locationId) &&
-    whatsapp.trim().length >= 7 &&
-    showWhatsApp &&
-    Boolean(expiresAt);
+  const getDraft = useCallback(
+    (): JobDraft => ({
+      media: media.map(({ file: _file, ...rest }) => rest),
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      company,
+      employmentType,
+      experienceLevel,
+      salaryMin,
+      salaryMax,
+      requirementTags,
+      requirementsExtra,
+      expiresAt,
+    }),
+    [
+      media,
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      company,
+      employmentType,
+      experienceLevel,
+      salaryMin,
+      salaryMax,
+      requirementTags,
+      requirementsExtra,
+      expiresAt,
+    ],
+  );
+
+  const applyDraft = useCallback((data: JobDraft) => {
+    setMedia(data.media ?? []);
+    setTitle(data.title ?? "");
+    setDescription(data.description ?? "");
+    setCategoryId(data.categoryId ?? "");
+    setGeo(data.geo ?? null);
+    setBusinessId(data.businessId ?? "");
+    setWhatsapp(data.whatsapp ?? "");
+    setShowWhatsApp(data.showWhatsApp ?? true);
+    setCompany(data.company ?? "");
+    setEmploymentType(data.employmentType ?? "FULL_TIME");
+    setExperienceLevel(data.experienceLevel ?? "ANY");
+    setSalaryMin(data.salaryMin ?? "");
+    setSalaryMax(data.salaryMax ?? "");
+    setRequirementTags(data.requirementTags ?? []);
+    setRequirementsExtra(data.requirementsExtra ?? "");
+    setExpiresAt(data.expiresAt ?? "");
+  }, []);
+
+  const draft = useCreateDraft<JobDraft>({
+    contentType: "JOB",
+    getData: getDraft,
+    applyData: applyDraft,
+    watchKey: JSON.stringify({
+      title,
+      description,
+      company,
+      categoryId,
+      locationId,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      employmentType,
+      experienceLevel,
+      salaryMin,
+      salaryMax,
+      requirementTags,
+      requirementsExtra,
+      expiresAt,
+      media: media.map((m) => m.localId + (m.url ?? "")),
+    }),
+    disabled: wizard.phase === "success" || wizard.phase === "publishing",
+  });
+
+  useUnsavedChanges(
+    wizard.phase === "edit" && (title.length > 0 || media.length > 0),
+  );
 
   const previewCard = useMemo(
     () => ({
@@ -208,6 +333,16 @@ export function CreateJobWizard() {
     ],
   );
 
+  const checklist = buildListingChecklist({
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryOk: true,
+    locationOk: Boolean(locationId),
+    contactOk,
+    mediaCount: media.length,
+  });
+
   function toggleRequirement(tag: string) {
     setRequirementTags((prev) =>
       prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
@@ -215,12 +350,9 @@ export function CreateJobWizard() {
   }
 
   async function publish() {
-    setPublishing(true);
     try {
-      const response = await fetch("/api/v1/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await wizard.runPublish(async () => {
+        const data = await publishJson<{ id: string }>("/api/v1/jobs", {
           title: title.trim(),
           description: description.trim(),
           company: company.trim(),
@@ -235,125 +367,123 @@ export function CreateJobWizard() {
           requirements: requirementsText || null,
           whatsapp: whatsapp.trim(),
           expiresAt: new Date(expiresAt).toISOString(),
-          media: media.map((item, index) => ({
-            url: item.url,
-            thumbnailUrl: item.thumbnailUrl ?? null,
-            type: item.type,
-            width: item.width ?? null,
-            height: item.height ?? null,
-            sizeBytes: item.sizeBytes ?? null,
-            mimeType: item.mimeType ?? null,
-            sortOrder: index,
-          })),
-        }),
+          media: mediaPayload(media),
+        });
+        draft.clearDraft();
+        toast.success("Job published");
+        return data;
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload?.error?.message ?? "Could not publish job");
-      }
-      toast.success("Job published");
-      router.push(`/job/${payload.data.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Publish failed");
-    } finally {
-      setPublishing(false);
     }
   }
 
-  if (phase === "review") {
+  if (wizard.phase === "publishing") {
     return (
-      <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-        <div>
-          <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-            Create · Job
-          </p>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            Review before publish
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Preview how candidates will see this role on Atlas.
-          </p>
-        </div>
+      <CreateLayout>
+        <CreateHeader eyebrow="Create · Job" title="Publishing…" />
+        <CreatePublishStages stage={wizard.publishStage} />
+      </CreateLayout>
+    );
+  }
 
-        <CreateSectionCard title="Live preview">
-          <DiscoveryCardFrame size="preview" discovery={previewCard} />
-          <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 text-sm">
-            <p className="font-medium">Role summary</p>
-            <ul className="mt-2 space-y-1 text-muted-foreground">
-              <li>{company.trim()}</li>
-              <li>
-                {
-                  EMPLOYMENT_TYPES.find((item) => item.value === employmentType)
-                    ?.label
-                }
-                {" · "}
-                {
-                  EXPERIENCE_LEVELS.find(
-                    (item) => item.value === experienceLevel,
-                  )?.label
-                }{" "}
-                level
-              </li>
-              {salaryPreview ? <li>{salaryPreview}</li> : <li>Salary not listed</li>}
-              <li>Closes {expiresAt ? new Date(expiresAt).toLocaleString() : "—"}</li>
-            </ul>
-          </div>
-        </CreateSectionCard>
+  if (wizard.phase === "success" && wizard.publishedId) {
+    return (
+      <CreateLayout>
+        <CreateSuccess
+          title="Your job is live"
+          description="Candidates nearby can discover this role in the feed, search, and Jobs."
+          viewHref={`/job/${wizard.publishedId}`}
+          createAnotherHref="/create/job"
+        />
+      </CreateLayout>
+    );
+  }
 
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 flex-1"
-            onClick={() => setPhase("edit")}
-          >
-            <ArrowLeft className="size-4" />
-            Edit job
-          </Button>
-          <Button
-            type="button"
-            className="min-h-11 flex-1"
-            disabled={publishing || !canReview}
-            onClick={() => void publish()}
-          >
-            {publishing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Publishing…
-              </>
-            ) : (
-              "Publish job"
-            )}
-          </Button>
-        </div>
-      </div>
+  if (wizard.phase === "review") {
+    return (
+      <CreateLayout>
+        <CreateReview
+          eyebrow="Create · Job"
+          discovery={previewCard}
+          checklist={checklist}
+          onEdit={wizard.goEdit}
+          onPublish={() => void publish()}
+          publishing={wizard.publishing}
+          canPublish={canReview}
+          publishLabel="Publish job"
+          editLabel="Edit job"
+          summary={
+            <>
+              <p className="font-medium">Role summary</p>
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                <li>{company.trim()}</li>
+                <li>
+                  {
+                    EMPLOYMENT_TYPES.find((item) => item.value === employmentType)
+                      ?.label
+                  }
+                  {" · "}
+                  {
+                    EXPERIENCE_LEVELS.find(
+                      (item) => item.value === experienceLevel,
+                    )?.label
+                  }{" "}
+                  level
+                </li>
+                {salaryPreview ? (
+                  <li>{salaryPreview}</li>
+                ) : (
+                  <li>Salary not listed</li>
+                )}
+                <li>
+                  Closes{" "}
+                  {expiresAt ? new Date(expiresAt).toLocaleString() : "—"}
+                </li>
+              </ul>
+            </>
+          }
+        />
+      </CreateLayout>
     );
   }
 
   return (
-    <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-      <div>
-        <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-          Create · Job
-        </p>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Post a job
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          A clear role listing — candidates discover it, then message on WhatsApp.
-        </p>
-      </div>
+    <CreateLayout>
+      <CreateHeader
+        eyebrow="Create · Job"
+        title="Post a job"
+        description="A clear role listing — candidates discover it, then message on WhatsApp."
+      />
+
+      <CreateProgress
+        currentIndex={wizard.progress.currentIndex}
+        total={wizard.progress.total}
+        percent={wizard.progress.percent}
+        remainingMinutes={wizard.progress.remainingMinutes}
+        currentLabel={sectionLabel(completed[completed.length - 1])}
+      />
+
+      {draft.hasRestorableDraft ? (
+        <CreateDraftBanner
+          label={draft.draftLabel}
+          onRestore={() => {
+            draft.restoreDraft();
+            toast.success("Draft restored");
+          }}
+          onDiscard={() => {
+            draft.clearDraft();
+            toast.message("Draft cleared");
+          }}
+        />
+      ) : null}
 
       <CreateSectionCard
         id="photos"
         title="Cover photo"
         description="Optional — a workplace or brand image helps your post stand out."
       >
-        <ListingPhotoUploader
-          media={media}
-          setMedia={setMedia}
-          optional
-        />
+        <ListingPhotoUploader media={media} setMedia={setMedia} optional />
       </CreateSectionCard>
 
       <CreateSectionCard
@@ -498,7 +628,9 @@ export function CreateJobWizard() {
               id="salary-min"
               inputMode="decimal"
               value={salaryMin}
-              onChange={(e) => setSalaryMin(e.target.value.replace(/[^\d.]/g, ""))}
+              onChange={(e) =>
+                setSalaryMin(e.target.value.replace(/[^\d.]/g, ""))
+              }
               placeholder="0"
               className="h-11 rounded-xl tabular-nums"
             />
@@ -514,7 +646,9 @@ export function CreateJobWizard() {
               id="salary-max"
               inputMode="decimal"
               value={salaryMax}
-              onChange={(e) => setSalaryMax(e.target.value.replace(/[^\d.]/g, ""))}
+              onChange={(e) =>
+                setSalaryMax(e.target.value.replace(/[^\d.]/g, ""))
+              }
               placeholder="0"
               className="h-11 rounded-xl tabular-nums"
             />
@@ -585,6 +719,15 @@ export function CreateJobWizard() {
         />
       </CreateSectionCard>
 
+      <CreatePreviewCard
+        discovery={previewCard}
+        summary={
+          <p className="text-muted-foreground">
+            Live Atlas card — updates as you type.
+          </p>
+        }
+      />
+
       <CreateSectionCard
         id="publish"
         title="Publish"
@@ -594,10 +737,7 @@ export function CreateJobWizard() {
           type="button"
           className="min-h-11 w-full"
           disabled={!canReview}
-          onClick={() => {
-            setPhase("review");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onClick={wizard.goReview}
         >
           Review job
         </Button>
@@ -608,6 +748,6 @@ export function CreateJobWizard() {
           </p>
         ) : null}
       </CreateSectionCard>
-    </div>
+    </CreateLayout>
   );
 }

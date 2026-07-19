@@ -15,11 +15,15 @@ import {
 import { formatAuthError } from "@/features/auth/utils/auth-errors";
 import { fail, ok, type ServiceResult } from "@/services";
 
+/**
+ * Email auto-confirm (admin createUser path).
+ * - Production: only when AUTH_AUTO_CONFIRM=1 (explicit opt-in).
+ * - Non-production: on by default for local DX; set AUTH_AUTO_CONFIRM=0 to test confirm flow.
+ */
 function shouldAutoConfirmEmail() {
-  return (
-    process.env.AUTH_AUTO_CONFIRM === "1" ||
-    process.env.NODE_ENV === "development"
-  );
+  if (process.env.AUTH_AUTO_CONFIRM === "1") return true;
+  if (process.env.AUTH_AUTO_CONFIRM === "0") return false;
+  return process.env.NODE_ENV !== "production";
 }
 
 export type AuthActionResult = {

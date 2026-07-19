@@ -6,6 +6,25 @@
 
 ---
 
+## Create Kit (shared infrastructure)
+
+Dedicated listing wizards share chrome and lifecycle under `src/features/create/`:
+
+| Piece | Role |
+|-------|------|
+| `CreateLayout` / `CreateHeader` / `CreateProgress` / `CreateFooter` | Consistent shell + progress |
+| `CreateDraftBanner` + `useCreateDraft` | Autosave / restore / discard (localStorage) |
+| `CreatePreviewCard` / `CreateReview` / `CreateChecklist` | Live DiscoveryCard preview + review |
+| `CreatePublishStages` / `CreateSuccess` | Staged publish + celebration actions |
+| `ListingPhotoUploader` / `AtlasLocationPicker` / `CategoryPicker` / `CreateContactFields` / `PricingSection` | Shared field groups |
+| `useCreateWizard` / `usePublish` / `publishJson` | Thin route controllers |
+
+**Migrated wizards:** service, product, event, job, property.  
+**Still type-specific:** general `/create` discovery wizard, `/business/create` (can adopt kit chrome incrementally).  
+**Server drafts / scheduling:** still schema-only; kit drafts are **client-side**.
+
+---
+
 ## Status legend
 
 | Label | Meaning |
@@ -60,8 +79,9 @@ All marketplace-style types (product, event, job, property) are still **`Discove
 2. **WhatsApp as contact** — many forms collect WhatsApp; Atlas does not own messaging.
 3. **Mobile-first publishing** — center Create tab, floating nav, narrow form columns.
 4. **Type-specific depth** — high-value categories get dedicated wizards; general types use the 4-step discovery wizard.
-5. **Publish-now bias** — wizards hardcode `status: "PUBLISHED"` and `visibility: "PUBLIC"` (draft/schedule exist in schema only).
+5. **Publish-now bias** — wizards hardcode `status: "PUBLISHED"` and `visibility: "PUBLIC"` (server draft/schedule exist in schema only; Create Kit adds **client** draft autosave).
 6. **Service pricing modes** — `SERVICE` discoveries use `pricingType` + optional `quoteEnabled` (Discovery-first; no separate Service table).
+7. **Unified kit** — dedicated wizards share Create Kit UI/lifecycle; routes stay separate.
 
 ---
 

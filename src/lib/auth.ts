@@ -119,6 +119,21 @@ export async function syncPublicUser(input: {
     input.email.split("@")[0] ||
     "Explorer";
 
+  const existing = await prisma.user.findUnique({
+    where: { id: input.id },
+    select: { deletedAt: true, status: true },
+  });
+  if (
+    existing?.deletedAt ||
+    existing?.status === "SUSPENDED" ||
+    existing?.status === "DELETED"
+  ) {
+    throw new AuthError(
+      "This account has been deactivated.",
+      "FORBIDDEN",
+    );
+  }
+
   const user = await prisma.user.upsert({
     where: { id: input.id },
     create: {
@@ -133,8 +148,7 @@ export async function syncPublicUser(input: {
     },
     update: {
       email: input.email,
-      deletedAt: null,
-      status: "ACTIVE",
+      // Do not clear deletedAt / force ACTIVE — soft-deleted accounts stay blocked.
     },
     include: { profile: true },
   });

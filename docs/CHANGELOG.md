@@ -11,6 +11,48 @@
 
 ---
 
+## 2026-07-19 — Auth system review + incremental hardening
+
+### Security / architecture
+- Soft-deleted / suspended / deleted accounts no longer resurrected by `syncPublicUser` / `syncPublicUserFast`
+- `protectedRoutes` expanded: `/quotes`, `/quote`, `/business/quotes`
+- Production email auto-confirm only with explicit `AUTH_AUTO_CONFIRM=1`
+- Stronger `safeNextPath` (blocks `/api`, backslash, embedded `://`)
+- Shared `authErrorResponse` helper (`src/lib/auth-http.ts`); applied on `/api/v1/saves`
+
+### UX / DX
+- Premium auth layout + login/register polish
+- Shared `postAuthAction` / `readAuthPayload` client helpers
+- `/quotes` uses `requirePageUser`
+
+### Breaking changes
+- None for normal active users
+- Deactivated accounts can no longer regain access via login/API sync (intentional)
+
+---
+
+## 2026-07-19 — Create Flow Create Kit refactor (Enterprise UX)
+
+### Architecture
+- Introduced shared **Create Kit** under `src/features/create/` (layout, progress, draft, review, success, pricing, publish helpers)
+- Shared hooks: `useCreateWizard`, `useCreateDraft`, `useCreateProgress`, `usePublish`, `useCreateOptions`, `useUnsavedChanges`
+- Shared services: `publishJson`, `mediaPayload`
+- Dedicated wizards now compose the kit instead of duplicating chrome:
+  - Service, Product, Event, Job, Property
+
+### UX
+- Step progress with percent + estimated minutes remaining
+- Client draft autosave / restore / discard + leave-guard
+- Live `DiscoveryCardFrame` preview while editing
+- Premium review checklist + staged publish UX + success actions (view / share / copy / create another)
+- Listing photo uploader keeps failed items with **Retry**
+
+### Breaking changes
+- None — routes (`/create*`, `/business/create`), APIs, and publish payloads preserved
+- Post-publish navigation now surfaces a success screen before users open the listing (same destinations as before)
+
+---
+
 ## 2026-07-19 — Location feature architecture refactor
 
 ### Architecture

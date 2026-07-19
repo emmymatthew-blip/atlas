@@ -1,20 +1,17 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getAuthUser } from "@/lib/auth";
 import { listCustomerQuoteRequests } from "@/features/quotes/services";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/common";
 import { serializeForClient } from "@/lib/serialize";
+import { requirePageUser } from "@/lib/route-protection";
 
 export const metadata = {
   title: "My quotes",
 };
 
 export default async function MyQuotesPage() {
-  const auth = await getAuthUser();
-  if (!auth) redirect("/login?next=/quotes");
-
-  const result = await listCustomerQuoteRequests(auth.id);
+  const user = await requirePageUser("/quotes");
+  const result = await listCustomerQuoteRequests(user.id);
   const items = result.success ? serializeForClient(result.data) : [];
 
   return (

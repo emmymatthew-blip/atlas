@@ -1,7 +1,7 @@
 # Atlas — Current State (AI Memory)
 
 > Update this file after every milestone.  
-> Last updated: July 19, 2026 — **AI Development Platform Phase 5 (Engineering Automation)**
+> Last updated: July 19, 2026 — **Create Flow Create Kit refactor**
 
 ---
 
@@ -9,6 +9,7 @@
 
 | Milestone | Status |
 | --- | --- |
+| **Create Flow Create Kit (shared wizards UX)** | **Done** |
 | Universal Category System | Done |
 | Location & Place pickers (Atlas-managed) | Done |
 | Google Maps Location Intelligence | Done |
@@ -31,7 +32,7 @@
 - API under `src/app/api/v1/*`
 - Prisma on Supabase Postgres
 - Geo: `GeoService` → `GeoProvider` (Google live; others stubbed)
-- Create kit + `AtlasLocationPicker` / `CategoryPicker`
+- Create Kit (`src/features/create`) — layout/progress/drafts/review/publish; `AtlasLocationPicker` / `CategoryPicker`
 - **Standards:** Constitution is highest authority
 - **AI:** personas + architecture registries + **phase registry / sync / commands / dashboard**
 - **Session start:** `.cursor/bootstrap.md`

@@ -1,29 +1,45 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
-  Check,
-  Loader2,
-  MessageSquareQuote,
   BadgeDollarSign,
   CircleDollarSign,
+  MessageSquareQuote,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DiscoveryCardFrame } from "@/features/discovery/components/discovery-card-frame";
 import type { PricingTypeValue } from "@/features/discovery/schemas";
 import {
   AtlasLocationPicker,
   CategoryPicker,
   CreateContactFields,
+  CreateDraftBanner,
+  CreateHeader,
+  CreateLayout,
+  CreateProgress,
+  CreatePreviewCard,
+  CreatePublishStages,
+  CreateReview,
   CreateSectionCard,
+  CreateSuccess,
   ListingPhotoUploader,
+  PricingSection,
+  buildListingChecklist,
+  mediaPayload,
+  mediaReady as isMediaReady,
+  publishJson,
+  sectionLabel,
+  useCreateDraft,
+  useCreateOptions,
+  useCreateWizard,
+  useUnsavedChanges,
   type AtlasLocationValue,
   type CreateDraftMedia,
+  type CreateListingBaseDraft,
+  type CreateSectionId,
 } from "@/features/create";
 import {
   QuoteFormBuilder,
@@ -31,26 +47,17 @@ import {
   quoteFieldsToPayload,
   type QuoteFormFieldDraft,
 } from "@/features/quotes/components";
-import { formatPrice, formatServicePricing } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { formatServicePricing } from "@/lib/format";
 import { trackClientEvent } from "@/features/analytics";
 
-type Option = {
-  id: string;
-  name: string;
-  ownerId?: string;
-  whatsapp?: string | null;
+type ServiceDraft = CreateListingBaseDraft & {
+  price: string;
+  startingPrice: string;
+  pricingType: PricingTypeValue | "";
+  quoteFormFields: QuoteFormFieldDraft[];
 };
 
-type Phase = "edit" | "review";
-
-const PRICING_OPTIONS: Array<{
-  value: PricingTypeValue;
-  label: string;
-  description: string;
-  example: string;
-  icon: typeof BadgeDollarSign;
-}> = [
+const PRICING_OPTIONS = [
   {
     value: "FIXED_PRICE",
     label: "Fixed price",
@@ -76,10 +83,9 @@ const PRICING_OPTIONS: Array<{
 
 export function CreateServiceWizard() {
   const router = useRouter();
-  const [phase, setPhase] = useState<Phase>("edit");
-  const [categories, setCategories] = useState<Option[]>([]);
-  const [businesses, setBusinesses] = useState<Option[]>([]);
-  const [currentUserId, setCurrentUserId] = useState("");
+  const { categories, ownedBusinesses } = useCreateOptions();
+  const wizard = useCreateWizard();
+
   const [media, setMedia] = useState<CreateDraftMedia[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -94,59 +100,16 @@ export function CreateServiceWizard() {
   const [quoteFormFields, setQuoteFormFields] = useState<QuoteFormFieldDraft[]>(
     [],
   );
-  const [publishing, setPublishing] = useState(false);
 
-  const ownedBusinesses = useMemo(
-    () => businesses.filter((b) => b.ownerId === currentUserId),
-    [businesses, currentUserId],
-  );
-  const locationId = geo?.locationId ?? "";
   const selectedBusiness = ownedBusinesses.find((item) => item.id === businessId);
+  const locationId = geo?.locationId ?? "";
   const quoteEnabled = pricingType === "REQUEST_QUOTE";
-  const mediaReady =
-    media.length > 0 && media.every((item) => !item.uploading && item.url);
-
-  useEffect(() => {
-    void Promise.all([
-      fetch("/api/v1/meta/create-options").then((r) => r.json()),
-      fetch("/api/v1/me")
-        .then((r) => r.json())
-        .catch(() => null),
-    ]).then(([options, me]) => {
-      if (options.success) {
-        setCategories(options.data.categories ?? []);
-        setBusinesses(options.data.businesses ?? []);
-      }
-      if (me?.success && me.data?.id) setCurrentUserId(me.data.id);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (businessId && selectedBusiness?.whatsapp && !whatsapp) {
-      setWhatsapp(selectedBusiness.whatsapp);
-    }
-  }, [businessId, selectedBusiness, whatsapp]);
-
-  function selectPricing(value: PricingTypeValue) {
-    setPricingType(value);
-    trackClientEvent({
-      event: "service_pricing_selected",
-      properties: {
-        pricing_type: value,
-        discovery_type: "SERVICE",
-        source: "create_service_wizard",
-      },
-    });
-    if (value === "REQUEST_QUOTE" && quoteFormFields.length === 0) {
-      setQuoteFormFields(createStarterQuoteFields());
-    }
-  }
-
+  const mediaOk = isMediaReady(media);
   const titleOk = (() => {
     const words = title.trim().split(/\s+/).filter(Boolean);
     return title.trim().length >= 12 && words.length >= 2;
   })();
-
+  const descriptionOk = description.trim().length >= 10;
   const pricingOk =
     Boolean(pricingType) &&
     (pricingType === "FIXED_PRICE"
@@ -154,16 +117,136 @@ export function CreateServiceWizard() {
       : pricingType === "STARTING_FROM"
         ? startingPrice !== "" && Number(startingPrice) >= 0
         : quoteFieldsToPayload(quoteFormFields).length >= 1);
-
+  const contactOk = whatsapp.trim().length >= 7 && showWhatsApp;
   const canReview =
-    mediaReady &&
+    mediaOk &&
     titleOk &&
-    description.trim().length >= 10 &&
+    descriptionOk &&
     Boolean(categoryId) &&
     Boolean(locationId) &&
-    whatsapp.trim().length >= 7 &&
-    showWhatsApp &&
+    contactOk &&
     pricingOk;
+
+  const completed = useMemo(() => {
+    const ids: CreateSectionId[] = [];
+    if (mediaOk) ids.push("media");
+    if (titleOk && descriptionOk) ids.push("basics");
+    if (categoryId) ids.push("category");
+    if (locationId) ids.push("location");
+    if (businessId) ids.push("business");
+    if (pricingOk) ids.push("pricing");
+    if (contactOk) ids.push("contact");
+    if (canReview) ids.push("review");
+    return ids;
+  }, [
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryId,
+    locationId,
+    businessId,
+    pricingOk,
+    contactOk,
+    canReview,
+  ]);
+
+  const syncCompleted = wizard.syncCompleted;
+  useEffect(() => {
+    syncCompleted(completed);
+  }, [completed, syncCompleted]);
+
+  const getDraft = useCallback(
+    (): ServiceDraft => ({
+      media: media.map(({ file: _file, ...rest }) => rest),
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      price,
+      startingPrice,
+      pricingType,
+      quoteFormFields,
+    }),
+    [
+      media,
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      price,
+      startingPrice,
+      pricingType,
+      quoteFormFields,
+    ],
+  );
+
+  const applyDraft = useCallback((data: ServiceDraft) => {
+    setMedia(data.media ?? []);
+    setTitle(data.title ?? "");
+    setDescription(data.description ?? "");
+    setCategoryId(data.categoryId ?? "");
+    setGeo(data.geo ?? null);
+    setBusinessId(data.businessId ?? "");
+    setWhatsapp(data.whatsapp ?? "");
+    setShowWhatsApp(data.showWhatsApp ?? true);
+    setPrice(data.price ?? "");
+    setStartingPrice(data.startingPrice ?? "");
+    setPricingType(data.pricingType ?? "");
+    setQuoteFormFields(data.quoteFormFields ?? []);
+  }, []);
+
+  const draft = useCreateDraft<ServiceDraft>({
+    contentType: "SERVICE",
+    getData: getDraft,
+    applyData: applyDraft,
+    watchKey: JSON.stringify({
+      title,
+      description,
+      categoryId,
+      locationId,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      price,
+      startingPrice,
+      pricingType,
+      media: media.map((m) => m.localId + (m.url ?? "")),
+      quotes: quoteFormFields.length,
+    }),
+    disabled: wizard.phase === "success" || wizard.phase === "publishing",
+  });
+
+  useUnsavedChanges(
+    wizard.phase === "edit" && (title.length > 0 || media.length > 0),
+  );
+
+  useEffect(() => {
+    if (businessId && selectedBusiness?.whatsapp && !whatsapp) {
+      setWhatsapp(selectedBusiness.whatsapp);
+    }
+  }, [businessId, selectedBusiness, whatsapp]);
+
+  function selectPricing(value: string) {
+    const next = value as PricingTypeValue;
+    setPricingType(next);
+    trackClientEvent({
+      event: "service_pricing_selected",
+      properties: {
+        pricing_type: next,
+        discovery_type: "SERVICE",
+        source: "create_service_wizard",
+      },
+    });
+    if (next === "REQUEST_QUOTE" && quoteFormFields.length === 0) {
+      setQuoteFormFields(createStarterQuoteFields());
+    }
+  }
 
   const previewCard = useMemo(
     () => ({
@@ -219,6 +302,17 @@ export function CreateServiceWizard() {
     ],
   );
 
+  const checklist = buildListingChecklist({
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryOk: Boolean(categoryId),
+    locationOk: Boolean(locationId),
+    contactOk,
+    pricingOk,
+    mediaCount: media.length,
+  });
+
   const pricingPreview = formatServicePricing({
     pricingType,
     quoteEnabled,
@@ -228,12 +322,9 @@ export function CreateServiceWizard() {
   });
 
   async function publish() {
-    setPublishing(true);
     try {
-      const response = await fetch("/api/v1/discoveries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await wizard.runPublish(async () => {
+        const data = await publishJson<{ id: string }>("/api/v1/discoveries", {
           type: "SERVICE",
           title: title.trim(),
           description: description.trim(),
@@ -258,111 +349,104 @@ export function CreateServiceWizard() {
           quoteFormQuestions: quoteEnabled
             ? quoteFieldsToPayload(quoteFormFields)
             : [],
-          media: media.map((item, index) => ({
-            url: item.url,
-            thumbnailUrl: item.thumbnailUrl ?? null,
-            type: item.type,
-            width: item.width ?? null,
-            height: item.height ?? null,
-            sizeBytes: item.sizeBytes ?? null,
-            mimeType: item.mimeType ?? null,
-            sortOrder: index,
-          })),
-        }),
+          media: mediaPayload(media),
+        });
+        draft.clearDraft();
+        toast.success("Service published");
+        return data;
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload?.error?.message ?? "Could not publish service");
-      }
-      toast.success("Service published");
-      router.push(`/discoveries/${payload.data.id}`);
-      router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Publish failed");
-    } finally {
-      setPublishing(false);
     }
   }
 
-  if (phase === "review") {
+  if (wizard.phase === "publishing") {
     return (
-      <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-        <div>
-          <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-            Create · Service
-          </p>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            Review before publish
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            This is how customers will discover your service on Atlas.
-          </p>
-        </div>
+      <CreateLayout>
+        <CreateHeader eyebrow="Create · Service" title="Publishing…" />
+        <CreatePublishStages stage={wizard.publishStage} />
+      </CreateLayout>
+    );
+  }
 
-        <CreateSectionCard title="Live preview">
-          <DiscoveryCardFrame size="preview" discovery={previewCard} />
-          <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 text-sm">
-            <p className="font-medium">Service summary</p>
-            <ul className="mt-2 space-y-1 text-muted-foreground">
-              <li>{pricingPreview ?? "Pricing not set"}</li>
-              {quoteEnabled ? (
-                <li>
-                  Quote form: {quoteFieldsToPayload(quoteFormFields).length}{" "}
-                  question
-                  {quoteFieldsToPayload(quoteFormFields).length === 1
-                    ? ""
-                    : "s"}
-                </li>
-              ) : null}
-              {geo ? <li>{geo.label}</li> : null}
-            </ul>
-          </div>
-        </CreateSectionCard>
+  if (wizard.phase === "success" && wizard.publishedId) {
+    return (
+      <CreateLayout>
+        <CreateSuccess
+          title="Your service is live"
+          description="Neighbors can discover it in the feed, search, and your profile."
+          viewHref={`/discoveries/${wizard.publishedId}`}
+          createAnotherHref="/create/service"
+        />
+      </CreateLayout>
+    );
+  }
 
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 flex-1"
-            onClick={() => setPhase("edit")}
-          >
-            <ArrowLeft className="size-4" />
-            Edit service
-          </Button>
-          <Button
-            type="button"
-            className="min-h-11 flex-1"
-            disabled={publishing || !canReview}
-            onClick={() => void publish()}
-          >
-            {publishing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Publishing…
-              </>
-            ) : (
-              "Publish service"
-            )}
-          </Button>
-        </div>
-      </div>
+  if (wizard.phase === "review") {
+    return (
+      <CreateLayout>
+        <CreateReview
+          eyebrow="Create · Service"
+          discovery={previewCard}
+          checklist={checklist}
+          onEdit={wizard.goEdit}
+          onPublish={() => void publish()}
+          publishing={wizard.publishing}
+          canPublish={canReview}
+          publishLabel="Publish service"
+          editLabel="Edit service"
+          summary={
+            <>
+              <p className="font-medium">Service summary</p>
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                <li>{pricingPreview ?? "Pricing not set"}</li>
+                {quoteEnabled ? (
+                  <li>
+                    Quote form: {quoteFieldsToPayload(quoteFormFields).length}{" "}
+                    question
+                    {quoteFieldsToPayload(quoteFormFields).length === 1
+                      ? ""
+                      : "s"}
+                  </li>
+                ) : null}
+                {geo ? <li>{geo.label}</li> : null}
+              </ul>
+            </>
+          }
+        />
+      </CreateLayout>
     );
   }
 
   return (
-    <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-      <div>
-        <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-          Create · Service
-        </p>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Offer a service
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Show your work, set pricing, and let customers reach you on WhatsApp
-          or request a quote.
-        </p>
-      </div>
+    <CreateLayout>
+      <CreateHeader
+        eyebrow="Create · Service"
+        title="Offer a service"
+        description="Show your work, set pricing, and let customers reach you on WhatsApp or request a quote."
+      />
+
+      <CreateProgress
+        currentIndex={wizard.progress.currentIndex}
+        total={wizard.progress.total}
+        percent={wizard.progress.percent}
+        remainingMinutes={wizard.progress.remainingMinutes}
+        currentLabel={sectionLabel(completed[completed.length - 1])}
+      />
+
+      {draft.hasRestorableDraft ? (
+        <CreateDraftBanner
+          label={draft.draftLabel}
+          onRestore={() => {
+            draft.restoreDraft();
+            toast.success("Draft restored");
+          }}
+          onDiscard={() => {
+            draft.clearDraft();
+            toast.message("Draft cleared");
+          }}
+        />
+      ) : null}
 
       <CreateSectionCard
         id="photos"
@@ -423,112 +507,30 @@ export function CreateServiceWizard() {
         title="Pricing"
         description="Choose how customers see your price."
       >
-        <div role="radiogroup" aria-label="Pricing type" className="grid gap-2.5">
-          {PRICING_OPTIONS.map((option) => {
-            const Icon = option.icon;
-            const selected = pricingType === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => selectPricing(option.value)}
-                className={cn(
-                  "flex min-h-16 items-start gap-3 rounded-2xl border px-3.5 py-3 text-left transition-all",
-                  selected
-                    ? "border-primary bg-primary/[0.07] ring-1 ring-primary/25"
-                    : "border-border/80 hover:border-primary/35 hover:bg-muted/40",
-                )}
-              >
-                <span
-                  className={cn(
-                    "mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl",
-                    selected
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted",
-                  )}
-                >
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1 pr-6">
-                  <span className="block text-sm font-semibold">
-                    {option.label}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {option.description}
-                  </span>
-                  <span className="mt-1 block text-[11px] text-muted-foreground/80">
-                    {option.example}
-                  </span>
-                </span>
-                <span
-                  className={cn(
-                    "mt-1 flex size-5 items-center justify-center rounded-full border",
-                    selected
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border",
-                  )}
-                >
-                  {selected ? <Check className="size-3" /> : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {pricingType === "FIXED_PRICE" ? (
-          <div className="space-y-2">
-            <Label htmlFor="fixed-price">Price (NGN)</Label>
-            <Input
-              id="fixed-price"
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))}
-              placeholder="150000"
-              className="h-11 rounded-xl tabular-nums"
-            />
-            {price ? (
-              <p className="text-xs font-medium">
-                Shows as {formatPrice(price, "NGN")}
+        <PricingSection
+          options={PRICING_OPTIONS}
+          value={pricingType}
+          onChange={selectPricing}
+          amountVisible={pricingType === "FIXED_PRICE"}
+          amountValue={price}
+          onAmountChange={setPrice}
+          startingVisible={pricingType === "STARTING_FROM"}
+          startingValue={startingPrice}
+          onStartingChange={setStartingPrice}
+        >
+          {pricingType === "REQUEST_QUOTE" ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Design the questions customers answer when requesting a quote.
+                You’ll receive requests in your Quotes inbox.
               </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {pricingType === "STARTING_FROM" ? (
-          <div className="space-y-2">
-            <Label htmlFor="starting-price">Starting price (NGN)</Label>
-            <Input
-              id="starting-price"
-              inputMode="decimal"
-              value={startingPrice}
-              onChange={(e) =>
-                setStartingPrice(e.target.value.replace(/[^\d.]/g, ""))
-              }
-              placeholder="300000"
-              className="h-11 rounded-xl tabular-nums"
-            />
-            {startingPrice ? (
-              <p className="text-xs font-medium">
-                Shows as from {formatPrice(startingPrice, "NGN")}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {pricingType === "REQUEST_QUOTE" ? (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Design the questions customers answer when requesting a quote.
-              You’ll receive requests in your Quotes inbox.
-            </p>
-            <QuoteFormBuilder
-              fields={quoteFormFields}
-              onChange={setQuoteFormFields}
-            />
-          </div>
-        ) : null}
+              <QuoteFormBuilder
+                fields={quoteFormFields}
+                onChange={setQuoteFormFields}
+              />
+            </div>
+          ) : null}
+        </PricingSection>
       </CreateSectionCard>
 
       <CreateSectionCard
@@ -555,6 +557,15 @@ export function CreateServiceWizard() {
         />
       </CreateSectionCard>
 
+      <CreatePreviewCard
+        discovery={previewCard}
+        summary={
+          <p className="text-muted-foreground">
+            Live Atlas card — updates as you type.
+          </p>
+        }
+      />
+
       <CreateSectionCard
         id="publish"
         title="Publish"
@@ -564,10 +575,7 @@ export function CreateServiceWizard() {
           type="button"
           className="min-h-11 w-full"
           disabled={!canReview}
-          onClick={() => {
-            setPhase("review");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onClick={wizard.goReview}
         >
           Review service
         </Button>
@@ -578,6 +586,6 @@ export function CreateServiceWizard() {
           </p>
         ) : null}
       </CreateSectionCard>
-    </div>
+    </CreateLayout>
   );
 }

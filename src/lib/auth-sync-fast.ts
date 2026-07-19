@@ -4,6 +4,7 @@ import { getPgPool } from "@/lib/pg-pool";
  * Fast path for auth signup/signin — raw SQL upsert of public.users + profiles.
  * Avoids slow Prisma round-trips on the critical auth response path.
  * Never stores passwords.
+ * Never resurrects soft-deleted or banned accounts.
  */
 export async function syncPublicUserFast(input: {
   id: string;
@@ -14,15 +15,31 @@ export async function syncPublicUserFast(input: {
     input.displayName?.trim() || input.email.split("@")[0] || "Explorer";
   const pool = getPgPool();
 
+  const existing = await pool.query<{
+    deleted_at: Date | null;
+    status: string;
+  }>(
+    `SELECT deleted_at, status FROM users WHERE id = $1::uuid LIMIT 1`,
+    [input.id],
+  );
+  const row = existing.rows[0];
+  if (
+    row?.deleted_at ||
+    row?.status === "SUSPENDED" ||
+    row?.status === "DELETED"
+  ) {
+    throw new Error("This account has been deactivated.");
+  }
+
   await pool.query(
     `
     INSERT INTO users (id, email, role, status, created_at, updated_at)
     VALUES ($1::uuid, $2, 'USER', 'ACTIVE', NOW(), NOW())
     ON CONFLICT (id) DO UPDATE
       SET email = EXCLUDED.email,
-          deleted_at = NULL,
-          status = 'ACTIVE',
           updated_at = NOW()
+      WHERE users.deleted_at IS NULL
+        AND users.status = 'ACTIVE'
     `,
     [input.id, input.email],
   );

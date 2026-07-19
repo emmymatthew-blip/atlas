@@ -15,7 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { extractAuthErrorMessage } from "@/features/auth/utils/auth-errors";
+import { postAuthAction } from "@/features/auth/utils/auth-fetch";
 import { safeNextPath } from "@/features/auth/utils/safe-next-path";
 
 export function LoginForm() {
@@ -32,25 +32,15 @@ export function LoginForm() {
     setError(null);
 
     try {
-      const response = await fetch("/api/v1/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "signin",
-          email,
-          password,
-        }),
+      const result = await postAuthAction({
+        action: "signin",
+        email,
+        password,
       });
 
-      const payload = await response.json();
-
-      if (!response.ok || !payload.success) {
-        const message = extractAuthErrorMessage(
-          payload,
-          "Unable to sign in. Check your credentials.",
-        );
-        setError(message);
-        toast.error(message);
+      if (!result.ok) {
+        setError(result.message);
+        toast.error(result.message);
         return;
       }
 
@@ -67,29 +57,39 @@ export function LoginForm() {
   }
 
   return (
-    <Card className="border-border/70 shadow-[var(--shadow-soft)]">
-      <CardHeader>
-        <CardTitle className="font-display text-2xl">Sign in</CardTitle>
-        <CardDescription>
-          Continue discovering opportunities around you.
+    <Card className="border-border/60 bg-card/80 shadow-[var(--shadow-soft)] backdrop-blur-sm">
+      <CardHeader className="space-y-2 pb-2">
+        <CardTitle className="font-display text-2xl tracking-tight">
+          Sign in
+        </CardTitle>
+        <CardDescription className="text-[0.9375rem] leading-relaxed">
+          Continue discovering what’s nearby — services, events, and more.
         </CardDescription>
       </CardHeader>
-      <form onSubmit={onSubmit}>
-        <CardContent className="space-y-4">
+      <form onSubmit={onSubmit} noValidate>
+        <CardContent className="space-y-4 pt-2">
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
             <Input
               id="email"
               type="email"
               autoComplete="email"
+              inputMode="email"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
+              className="h-11 rounded-xl"
+              aria-invalid={error ? true : undefined}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="password">Password</Label>
+              <span className="text-xs text-muted-foreground">
+                Min. 8 characters
+              </span>
+            </div>
             <Input
               id="password"
               type="password"
@@ -99,23 +99,36 @@ export function LoginForm() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="••••••••"
+              className="h-11 rounded-xl"
+              aria-invalid={error ? true : undefined}
             />
           </div>
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p
+              className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
         </CardContent>
-        <CardFooter className="flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={loading}>
+        <CardFooter className="flex flex-col gap-3 pt-2">
+          <Button
+            type="submit"
+            className="h-11 w-full rounded-xl"
+            disabled={loading}
+          >
             {loading ? "Signing in…" : "Sign in"}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             New to Atlas?{" "}
             <Link
-              href="/register"
-              className="text-foreground underline-offset-4 hover:underline"
+              href={
+                searchParams.get("next")
+                  ? `/register?next=${encodeURIComponent(searchParams.get("next")!)}`
+                  : "/register"
+              }
+              className="font-medium text-foreground underline-offset-4 hover:underline"
             >
               Create an account
             </Link>

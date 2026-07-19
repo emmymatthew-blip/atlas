@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AuthError, ensurePublicUser } from "@/lib/auth";
+import { authErrorResponse } from "@/lib/auth-http";
 import { toggleSave, isSaved, listSavedItems } from "@/features/interactions/services";
 import { trackEngagementAnalytics } from "@/features/interactions/utils/analytics";
 import { trackServerEvent } from "@/features/analytics/server";
@@ -31,13 +32,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, data: items });
   } catch (error) {
     if (error instanceof AuthError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: { message: error.message, code: error.code },
-        },
-        { status: 401 },
-      );
+      return authErrorResponse(error);
     }
     return NextResponse.json(
       {
@@ -108,13 +103,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof AuthError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: { message: error.message, code: error.code },
-        },
-        { status: 401 },
-      );
+      return authErrorResponse(error);
     }
     return NextResponse.json(
       {

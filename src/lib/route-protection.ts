@@ -1,9 +1,14 @@
 /**
  * Server-side route protection helpers for layouts and pages.
+ * Prefer these over ad-hoc getAuthUser() + redirect in pages.
  */
 
 import { redirect } from "next/navigation";
-import { getAuthUser, getCurrentUser, type SessionUser } from "@/lib/auth";
+import {
+  getAuthUser,
+  getCurrentUser,
+  type SessionUser,
+} from "@/lib/auth";
 
 export async function requirePageAuth(nextPath?: string): Promise<void> {
   const authUser = await getAuthUser();
@@ -19,7 +24,9 @@ export async function requirePageUser(
   await requirePageAuth(nextPath);
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login");
+    // Session exists but public row missing — heal via ensure path on APIs;
+    // for pages, send back to login rather than half-broken shell.
+    redirect(nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login");
   }
   return user;
 }

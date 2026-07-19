@@ -1,23 +1,42 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
   Building2,
   Check,
-  Loader2,
-  Mail,
-  Phone,
   Eye,
   EyeOff,
+  Mail,
+  Phone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DiscoveryCardFrame } from "@/features/discovery/components/discovery-card-frame";
+import {
+  AtlasLocationPicker,
+  CategoryPicker,
+  CreateDraftBanner,
+  CreateHeader,
+  CreateLayout,
+  CreatePreviewCard,
+  CreateProgress,
+  CreatePublishStages,
+  CreateReview,
+  CreateSectionCard,
+  CreateSuccess,
+  buildListingChecklist,
+  mediaReady as isMediaReady,
+  publishJson,
+  sectionLabel,
+  useCreateDraft,
+  useCreateOptions,
+  useCreateWizard,
+  useUnsavedChanges,
+  type AtlasLocationValue,
+  type CreateListingBaseDraft,
+  type CreateSectionId,
+} from "@/features/create";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AmenitiesPicker } from "./create-property/amenities-picker";
@@ -34,47 +53,34 @@ import {
   PropertyPhotoUploader,
   type PropertyDraftMedia,
 } from "./create-property/property-photo-uploader";
-import {
-  AtlasLocationPicker,
-  CategoryPicker,
-  type AtlasLocationValue,
-} from "@/features/create";
 
-type Option = { id: string; name: string; ownerId?: string; whatsapp?: string | null };
+type PropertyDraft = CreateListingBaseDraft & {
+  propertyType: PropertyTypeValue;
+  listingType: ListingTypeValue;
+  price: string;
+  bedrooms: number;
+  bathrooms: number;
+  amenities: string[];
+  expiresAt: string;
+};
 
-type Phase = "edit" | "review";
-
-function SectionCard({
-  title,
-  description,
-  children,
-  id,
-}: {
-  id?: string;
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card id={id} className="border-border/70 bg-card/40 shadow-sm">
-      <CardHeader className="space-y-1 pb-3">
-        <CardTitle className="text-base font-semibold tracking-tight">
-          {title}
-        </CardTitle>
-        {description ? (
-          <p className="text-sm text-muted-foreground">{description}</p>
-        ) : null}
-      </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
-    </Card>
-  );
+function propertyMediaPayload(media: PropertyDraftMedia[]) {
+  return media.map((item, index) => ({
+    url: item.url,
+    thumbnailUrl: item.thumbnailUrl ?? null,
+    type: item.type,
+    width: item.width ?? null,
+    height: item.height ?? null,
+    sizeBytes: item.sizeBytes ?? null,
+    mimeType: item.mimeType ?? null,
+    sortOrder: index,
+  }));
 }
 
 export function CreatePropertyWizard() {
-  const router = useRouter();
-  const [phase, setPhase] = useState<Phase>("edit");
-  const [businesses, setBusinesses] = useState<Option[]>([]);
-  const [currentUserId, setCurrentUserId] = useState("");
+  const { ownedBusinesses } = useCreateOptions();
+  const wizard = useCreateWizard();
+
   const [media, setMedia] = useState<PropertyDraftMedia[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -92,34 +98,54 @@ export function CreatePropertyWizard() {
   const [whatsapp, setWhatsapp] = useState("");
   const [showWhatsApp, setShowWhatsApp] = useState(true);
   const [expiresAt, setExpiresAt] = useState("");
-  const [publishing, setPublishing] = useState(false);
 
-  const ownedBusinesses = useMemo(
-    () => businesses.filter((b) => b.ownerId === currentUserId),
-    [businesses, currentUserId],
-  );
-
-  const locationId = geo?.locationId ?? "";
   const selectedBusiness = ownedBusinesses.find((item) => item.id === businessId);
+  const locationId = geo?.locationId ?? "";
   const showRooms = propertyType !== "LAND";
   const priceLabel = priceLabelForListing(listingType);
   const formattedPrice = formatPrice(price, "NGN");
-  const mediaReady =
-    media.length > 0 && media.every((item) => !item.uploading && item.url);
+  const mediaOk = isMediaReady(media);
+  const titleOk = title.trim().length >= 3;
+  const descriptionOk = description.trim().length >= 10;
+  const pricingOk = price !== "" && Number(price) >= 0;
+  const contactOk = whatsapp.trim().length >= 7 && showWhatsApp;
+  const canReview =
+    mediaOk &&
+    titleOk &&
+    descriptionOk &&
+    Boolean(locationId) &&
+    pricingOk &&
+    contactOk;
 
+  const completed = useMemo(() => {
+    const ids: CreateSectionId[] = [];
+    if (mediaOk) ids.push("media");
+    if (titleOk && descriptionOk) ids.push("basics");
+    if (categoryId) ids.push("category");
+    if (locationId) ids.push("location");
+    if (businessId) ids.push("business");
+    if (pricingOk) ids.push("pricing");
+    if (showRooms) ids.push("details");
+    if (contactOk) ids.push("contact");
+    if (canReview) ids.push("review");
+    return ids;
+  }, [
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryId,
+    locationId,
+    businessId,
+    pricingOk,
+    showRooms,
+    contactOk,
+    canReview,
+  ]);
+
+  const syncCompleted = wizard.syncCompleted;
   useEffect(() => {
-    void Promise.all([
-      fetch("/api/v1/meta/create-options").then((r) => r.json()),
-      fetch("/api/v1/me")
-        .then((r) => r.json())
-        .catch(() => null),
-    ]).then(([options, me]) => {
-      if (options.success) {
-        setBusinesses(options.data.businesses ?? []);
-      }
-      if (me?.success && me.data?.id) setCurrentUserId(me.data.id);
-    });
-  }, []);
+    syncCompleted(completed);
+  }, [completed, syncCompleted]);
 
   useEffect(() => {
     if (businessId && selectedBusiness?.whatsapp && !whatsapp) {
@@ -127,15 +153,88 @@ export function CreatePropertyWizard() {
     }
   }, [businessId, selectedBusiness, whatsapp]);
 
-  const canReview =
-    mediaReady &&
-    title.trim().length >= 3 &&
-    description.trim().length >= 10 &&
-    Boolean(locationId) &&
-    price !== "" &&
-    Number(price) >= 0 &&
-    whatsapp.trim().length >= 7 &&
-    showWhatsApp;
+  const getDraft = useCallback(
+    (): PropertyDraft => ({
+      media: media.map(({ file: _file, ...rest }) => rest),
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      propertyType,
+      listingType,
+      price,
+      bedrooms,
+      bathrooms,
+      amenities,
+      expiresAt,
+    }),
+    [
+      media,
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      propertyType,
+      listingType,
+      price,
+      bedrooms,
+      bathrooms,
+      amenities,
+      expiresAt,
+    ],
+  );
+
+  const applyDraft = useCallback((data: PropertyDraft) => {
+    setMedia(data.media ?? []);
+    setTitle(data.title ?? "");
+    setDescription(data.description ?? "");
+    setCategoryId(data.categoryId ?? "");
+    setGeo(data.geo ?? null);
+    setBusinessId(data.businessId ?? "");
+    setWhatsapp(data.whatsapp ?? "");
+    setShowWhatsApp(data.showWhatsApp ?? true);
+    setPropertyType(data.propertyType ?? "APARTMENT");
+    setListingType(data.listingType ?? "FOR_RENT");
+    setPrice(data.price ?? "");
+    setBedrooms(data.bedrooms ?? 1);
+    setBathrooms(data.bathrooms ?? 1);
+    setAmenities(data.amenities ?? []);
+    setExpiresAt(data.expiresAt ?? "");
+  }, []);
+
+  const draft = useCreateDraft<PropertyDraft>({
+    contentType: "PROPERTY",
+    getData: getDraft,
+    applyData: applyDraft,
+    watchKey: JSON.stringify({
+      title,
+      description,
+      categoryId,
+      locationId,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      propertyType,
+      listingType,
+      price,
+      bedrooms,
+      bathrooms,
+      amenities,
+      expiresAt,
+      media: media.map((m) => m.localId + (m.url ?? "")),
+    }),
+    disabled: wizard.phase === "success" || wizard.phase === "publishing",
+  });
+
+  useUnsavedChanges(
+    wizard.phase === "edit" && (title.length > 0 || media.length > 0),
+  );
 
   const previewCard = useMemo(
     () => ({
@@ -178,13 +277,21 @@ export function CreatePropertyWizard() {
     ],
   );
 
+  const checklist = buildListingChecklist({
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryOk: true,
+    locationOk: Boolean(locationId),
+    contactOk,
+    pricingOk,
+    mediaCount: media.length,
+  });
+
   async function publish() {
-    setPublishing(true);
     try {
-      const response = await fetch("/api/v1/properties", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await wizard.runPublish(async () => {
+        const data = await publishJson<{ id: string }>("/api/v1/properties", {
           title: title.trim(),
           description: description.trim(),
           propertyType,
@@ -200,127 +307,120 @@ export function CreatePropertyWizard() {
           businessId: businessId || null,
           whatsapp: whatsapp.trim(),
           expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-          media: media.map((item, index) => ({
-            url: item.url,
-            thumbnailUrl: item.thumbnailUrl ?? null,
-            type: item.type,
-            width: item.width ?? null,
-            height: item.height ?? null,
-            sizeBytes: item.sizeBytes ?? null,
-            mimeType: item.mimeType ?? null,
-            sortOrder: index,
-          })),
-        }),
+          media: propertyMediaPayload(media),
+        });
+        draft.clearDraft();
+        toast.success("Property listed");
+        return data;
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload?.error?.message ?? "Could not publish property");
-      }
-      toast.success("Property listed");
-      router.push(`/property/${payload.data.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Publish failed");
-    } finally {
-      setPublishing(false);
     }
   }
 
-  if (phase === "review") {
+  if (wizard.phase === "publishing") {
     return (
-      <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-        <div>
-          <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-            Create · Property
-          </p>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            Review before publish
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            This is how your listing will appear in Atlas. Edit anything before
-            it goes live.
-          </p>
-        </div>
+      <CreateLayout>
+        <CreateHeader eyebrow="Create · Property" title="Publishing…" />
+        <CreatePublishStages stage={wizard.publishStage} />
+      </CreateLayout>
+    );
+  }
 
-        <SectionCard title="Live preview">
-          <DiscoveryCardFrame size="preview" discovery={previewCard} />
-          <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 text-sm">
-            <p className="font-medium">Listing summary</p>
-            <ul className="mt-2 space-y-1 text-muted-foreground">
-              <li>
-                {PROPERTY_TYPES.find((item) => item.value === propertyType)?.label}
-                {" · "}
-                {LISTING_TYPES.find((item) => item.value === listingType)?.label}
-              </li>
-              <li>
-                {priceLabel}: {formattedPrice ?? "—"}
-              </li>
-              {showRooms ? (
+  if (wizard.phase === "success" && wizard.publishedId) {
+    return (
+      <CreateLayout>
+        <CreateSuccess
+          title="Your property is live"
+          description="People nearby can discover it in the feed and property search."
+          viewHref={`/property/${wizard.publishedId}`}
+          createAnotherHref="/create/property"
+        />
+      </CreateLayout>
+    );
+  }
+
+  if (wizard.phase === "review") {
+    return (
+      <CreateLayout>
+        <CreateReview
+          eyebrow="Create · Property"
+          discovery={previewCard}
+          checklist={checklist}
+          onEdit={wizard.goEdit}
+          onPublish={() => void publish()}
+          publishing={wizard.publishing}
+          canPublish={canReview}
+          publishLabel="Publish property"
+          editLabel="Edit listing"
+          summary={
+            <>
+              <p className="font-medium">Listing summary</p>
+              <ul className="mt-2 space-y-1 text-muted-foreground">
                 <li>
-                  {bedrooms} bed · {bathrooms} bath
+                  {PROPERTY_TYPES.find((item) => item.value === propertyType)?.label}
+                  {" · "}
+                  {LISTING_TYPES.find((item) => item.value === listingType)?.label}
                 </li>
-              ) : null}
-              {amenities.length ? (
-                <li>{amenities.slice(0, 6).join(" · ")}</li>
-              ) : null}
-              {geo ? <li>{geo.label}</li> : null}
-            </ul>
-          </div>
-        </SectionCard>
-
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 flex-1"
-            onClick={() => setPhase("edit")}
-          >
-            <ArrowLeft className="size-4" />
-            Edit listing
-          </Button>
-          <Button
-            type="button"
-            className="min-h-11 flex-1"
-            disabled={publishing || !canReview}
-            onClick={() => void publish()}
-          >
-            {publishing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Publishing…
-              </>
-            ) : (
-              "Publish property"
-            )}
-          </Button>
-        </div>
-      </div>
+                <li>
+                  {priceLabel}: {formattedPrice ?? "—"}
+                </li>
+                {showRooms ? (
+                  <li>
+                    {bedrooms} bed · {bathrooms} bath
+                  </li>
+                ) : null}
+                {amenities.length ? (
+                  <li>{amenities.slice(0, 6).join(" · ")}</li>
+                ) : null}
+                {geo ? <li>{geo.label}</li> : null}
+              </ul>
+            </>
+          }
+        />
+      </CreateLayout>
     );
   }
 
   return (
-    <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-      <div>
-        <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-          Create · Property
-        </p>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          List a property
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          A premium listing experience — photos, details, and contact in one
-          clear flow.
-        </p>
-      </div>
+    <CreateLayout>
+      <CreateHeader
+        eyebrow="Create · Property"
+        title="List a property"
+        description="A premium listing experience — photos, details, and contact in one clear flow."
+      />
 
-      <SectionCard
+      <CreateProgress
+        currentIndex={wizard.progress.currentIndex}
+        total={wizard.progress.total}
+        percent={wizard.progress.percent}
+        remainingMinutes={wizard.progress.remainingMinutes}
+        currentLabel={sectionLabel(completed[completed.length - 1])}
+      />
+
+      {draft.hasRestorableDraft ? (
+        <CreateDraftBanner
+          label={draft.draftLabel}
+          onRestore={() => {
+            draft.restoreDraft();
+            toast.success("Draft restored");
+          }}
+          onDiscard={() => {
+            draft.clearDraft();
+            toast.message("Draft cleared");
+          }}
+        />
+      ) : null}
+
+      <CreateSectionCard
         id="photos"
         title="Photos"
         description="Strong photos get more inquiries. The first image is your cover."
       >
         <PropertyPhotoUploader media={media} setMedia={setMedia} />
-      </SectionCard>
+      </CreateSectionCard>
 
-      <SectionCard
+      <CreateSectionCard
         id="basics"
         title="Basic information"
         description="Help people understand the listing in seconds."
@@ -488,10 +588,10 @@ export function CreatePropertyWizard() {
             ) : null}
           </p>
         </div>
-      </SectionCard>
+      </CreateSectionCard>
 
       {showRooms ? (
-        <SectionCard
+        <CreateSectionCard
           id="details"
           title="Property details"
           description="Bedrooms and bathrooms help people filter faster."
@@ -510,22 +610,22 @@ export function CreatePropertyWizard() {
               onChange={setBathrooms}
             />
           </div>
-        </SectionCard>
+        </CreateSectionCard>
       ) : null}
 
-      <SectionCard id="amenities" title="Amenities">
+      <CreateSectionCard id="amenities" title="Amenities">
         <AmenitiesPicker value={amenities} onChange={setAmenities} />
-      </SectionCard>
+      </CreateSectionCard>
 
-      <SectionCard
+      <CreateSectionCard
         id="location"
         title="Location"
         description="Search once — area, city, state, and country stay in sync."
       >
         <AtlasLocationPicker value={geo} onChange={setGeo} />
-      </SectionCard>
+      </CreateSectionCard>
 
-      <SectionCard
+      <CreateSectionCard
         id="contact"
         title="Contact"
         description="Choose how interested people can reach you."
@@ -645,9 +745,18 @@ export function CreatePropertyWizard() {
             className="h-11 rounded-xl"
           />
         </div>
-      </SectionCard>
+      </CreateSectionCard>
 
-      <SectionCard
+      <CreatePreviewCard
+        discovery={previewCard}
+        summary={
+          <p className="text-muted-foreground">
+            Live Atlas card — updates as you type.
+          </p>
+        }
+      />
+
+      <CreateSectionCard
         id="publish"
         title="Publish"
         description="Review a live card preview before your listing goes public."
@@ -656,11 +765,7 @@ export function CreatePropertyWizard() {
           type="button"
           className="min-h-11 w-full"
           disabled={!canReview}
-          onClick={() => {
-            if (!canReview) return;
-            setPhase("review");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onClick={wizard.goReview}
         >
           Review listing
         </Button>
@@ -670,7 +775,7 @@ export function CreatePropertyWizard() {
             continue.
           </p>
         ) : null}
-      </SectionCard>
-    </div>
+      </CreateSectionCard>
+    </CreateLayout>
   );
 }

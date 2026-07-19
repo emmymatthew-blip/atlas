@@ -1,32 +1,52 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DiscoveryCardFrame } from "@/features/discovery/components/discovery-card-frame";
 import {
   AtlasLocationPicker,
   CategoryPicker,
   CreateContactFields,
+  CreateDraftBanner,
+  CreateHeader,
+  CreateLayout,
+  CreateProgress,
+  CreatePreviewCard,
+  CreatePublishStages,
+  CreateReview,
   CreateSectionCard,
+  CreateSuccess,
   ListingPhotoUploader,
+  buildListingChecklist,
+  mediaPayload,
+  mediaReady as isMediaReady,
+  EVENT_STYLE_SECTIONS,
+  publishJson,
+  sectionLabel,
+  useCreateDraft,
+  useCreateOptions,
+  useCreateWizard,
+  useUnsavedChanges,
   type AtlasLocationValue,
   type CreateDraftMedia,
+  type CreateListingBaseDraft,
+  type CreateSectionId,
 } from "@/features/create";
 
-type Option = { id: string; name: string; ownerId?: string; whatsapp?: string | null };
-type Phase = "edit" | "review";
+type EventDraft = CreateListingBaseDraft & {
+  venue: string;
+  startsAt: string;
+  endsAt: string;
+  organizer: string;
+  externalUrl: string;
+};
 
 export function CreateEventWizard() {
-  const router = useRouter();
-  const [phase, setPhase] = useState<Phase>("edit");
-  const [categories, setCategories] = useState<Option[]>([]);
-  const [businesses, setBusinesses] = useState<Option[]>([]);
-  const [currentUserId, setCurrentUserId] = useState("");
+  const { ownedBusinesses } = useCreateOptions();
+  const wizard = useCreateWizard({ sections: EVENT_STYLE_SECTIONS });
+
   const [media, setMedia] = useState<CreateDraftMedia[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -40,31 +60,55 @@ export function CreateEventWizard() {
   const [externalUrl, setExternalUrl] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [showWhatsApp, setShowWhatsApp] = useState(true);
-  const [publishing, setPublishing] = useState(false);
 
-  const ownedBusinesses = useMemo(
-    () => businesses.filter((b) => b.ownerId === currentUserId),
-    [businesses, currentUserId],
-  );
-  const locationId = geo?.locationId ?? "";
   const selectedBusiness = ownedBusinesses.find((item) => item.id === businessId);
-  const mediaReady =
-    media.length > 0 && media.every((item) => !item.uploading && item.url);
+  const locationId = geo?.locationId ?? "";
+  const mediaOk = isMediaReady(media);
+  const titleOk = title.trim().length >= 3;
+  const descriptionOk = description.trim().length >= 10;
+  const detailsOk =
+    venue.trim().length >= 2 &&
+    Boolean(startsAt) &&
+    organizer.trim().length >= 2;
+  const contactOk =
+    !showWhatsApp ||
+    whatsapp.trim().length === 0 ||
+    whatsapp.trim().length >= 7;
+  const canReview =
+    mediaOk &&
+    titleOk &&
+    descriptionOk &&
+    Boolean(locationId) &&
+    detailsOk &&
+    contactOk;
 
+  const completed = useMemo(() => {
+    const ids: CreateSectionId[] = [];
+    if (mediaOk) ids.push("media");
+    if (titleOk && descriptionOk) ids.push("basics");
+    if (categoryId) ids.push("category");
+    if (locationId) ids.push("location");
+    if (businessId) ids.push("business");
+    if (detailsOk) ids.push("details");
+    if (contactOk) ids.push("contact");
+    if (canReview) ids.push("review");
+    return ids;
+  }, [
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryId,
+    locationId,
+    businessId,
+    detailsOk,
+    contactOk,
+    canReview,
+  ]);
+
+  const syncCompleted = wizard.syncCompleted;
   useEffect(() => {
-    void Promise.all([
-      fetch("/api/v1/meta/create-options").then((r) => r.json()),
-      fetch("/api/v1/me")
-        .then((r) => r.json())
-        .catch(() => null),
-    ]).then(([options, me]) => {
-      if (options.success) {
-        setCategories(options.data.categories ?? []);
-        setBusinesses(options.data.businesses ?? []);
-      }
-      if (me?.success && me.data?.id) setCurrentUserId(me.data.id);
-    });
-  }, []);
+    syncCompleted(completed);
+  }, [completed, syncCompleted]);
 
   useEffect(() => {
     if (businessId && selectedBusiness?.whatsapp && !whatsapp) {
@@ -72,15 +116,80 @@ export function CreateEventWizard() {
     }
   }, [businessId, selectedBusiness, whatsapp]);
 
-  const canReview =
-    mediaReady &&
-    title.trim().length >= 3 &&
-    description.trim().length >= 10 &&
-    Boolean(locationId) &&
-    venue.trim().length >= 2 &&
-    Boolean(startsAt) &&
-    organizer.trim().length >= 2 &&
-    (!showWhatsApp || whatsapp.trim().length === 0 || whatsapp.trim().length >= 7);
+  const getDraft = useCallback(
+    (): EventDraft => ({
+      media: media.map(({ file: _file, ...rest }) => rest),
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      venue,
+      startsAt,
+      endsAt,
+      organizer,
+      externalUrl,
+    }),
+    [
+      media,
+      title,
+      description,
+      categoryId,
+      geo,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      venue,
+      startsAt,
+      endsAt,
+      organizer,
+      externalUrl,
+    ],
+  );
+
+  const applyDraft = useCallback((data: EventDraft) => {
+    setMedia(data.media ?? []);
+    setTitle(data.title ?? "");
+    setDescription(data.description ?? "");
+    setCategoryId(data.categoryId ?? "");
+    setGeo(data.geo ?? null);
+    setBusinessId(data.businessId ?? "");
+    setWhatsapp(data.whatsapp ?? "");
+    setShowWhatsApp(data.showWhatsApp ?? true);
+    setVenue(data.venue ?? "");
+    setStartsAt(data.startsAt ?? "");
+    setEndsAt(data.endsAt ?? "");
+    setOrganizer(data.organizer ?? "");
+    setExternalUrl(data.externalUrl ?? "");
+  }, []);
+
+  const draft = useCreateDraft<EventDraft>({
+    contentType: "EVENT",
+    getData: getDraft,
+    applyData: applyDraft,
+    watchKey: JSON.stringify({
+      title,
+      description,
+      categoryId,
+      locationId,
+      businessId,
+      whatsapp,
+      showWhatsApp,
+      venue,
+      startsAt,
+      endsAt,
+      organizer,
+      externalUrl,
+      media: media.map((m) => m.localId + (m.url ?? "")),
+    }),
+    disabled: wizard.phase === "success" || wizard.phase === "publishing",
+  });
+
+  useUnsavedChanges(
+    wizard.phase === "edit" && (title.length > 0 || media.length > 0),
+  );
 
   const previewCard = useMemo(
     () => ({
@@ -100,7 +209,11 @@ export function CreateEventWizard() {
       location: geo
         ? { city: geo.label, country: geo.formattedAddress ?? "" }
         : null,
-      place: venue.trim() ? { name: venue.trim() } : geo?.placeId ? { name: geo.label } : null,
+      place: venue.trim()
+        ? { name: venue.trim() }
+        : geo?.placeId
+          ? { name: geo.label }
+          : null,
       business: selectedBusiness
         ? {
             id: selectedBusiness.id,
@@ -121,13 +234,20 @@ export function CreateEventWizard() {
     ],
   );
 
+  const checklist = buildListingChecklist({
+    mediaOk,
+    titleOk,
+    descriptionOk,
+    categoryOk: true,
+    locationOk: Boolean(locationId),
+    contactOk,
+    mediaCount: media.length,
+  });
+
   async function publish() {
-    setPublishing(true);
     try {
-      const response = await fetch("/api/v1/events", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await wizard.runPublish(async () => {
+        const data = await publishJson<{ id: string }>("/api/v1/events", {
           title: title.trim(),
           description: description.trim(),
           categoryId: categoryId || null,
@@ -140,106 +260,99 @@ export function CreateEventWizard() {
           organizer: organizer.trim(),
           externalUrl: externalUrl.trim() || null,
           whatsapp: showWhatsApp && whatsapp.trim() ? whatsapp.trim() : null,
-          media: media.map((item, index) => ({
-            url: item.url,
-            thumbnailUrl: item.thumbnailUrl ?? null,
-            type: item.type,
-            width: item.width ?? null,
-            height: item.height ?? null,
-            sizeBytes: item.sizeBytes ?? null,
-            mimeType: item.mimeType ?? null,
-            sortOrder: index,
-          })),
-        }),
+          media: mediaPayload(media),
+        });
+        draft.clearDraft();
+        toast.success("Event published");
+        return data;
       });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        throw new Error(payload?.error?.message ?? "Could not publish event");
-      }
-      toast.success("Event published");
-      router.push(`/event/${payload.data.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Publish failed");
-    } finally {
-      setPublishing(false);
     }
   }
 
-  if (phase === "review") {
+  if (wizard.phase === "publishing") {
     return (
-      <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-        <div>
-          <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-            Create · Event
-          </p>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            Review before publish
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            This is how your event will appear in Atlas.
-          </p>
-        </div>
+      <CreateLayout>
+        <CreateHeader eyebrow="Create · Event" title="Publishing…" />
+        <CreatePublishStages stage={wizard.publishStage} />
+      </CreateLayout>
+    );
+  }
 
-        <CreateSectionCard title="Live preview">
-          <DiscoveryCardFrame size="preview" discovery={previewCard} />
-          <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 text-sm">
-            <p className="font-medium">Event summary</p>
-            <ul className="mt-2 space-y-1 text-muted-foreground">
-              <li>{venue.trim()}</li>
-              <li>
-                Starts {startsAt ? new Date(startsAt).toLocaleString() : "—"}
-              </li>
-              {endsAt ? (
-                <li>Ends {new Date(endsAt).toLocaleString()}</li>
-              ) : null}
-              <li>Organizer: {organizer.trim()}</li>
-            </ul>
-          </div>
-        </CreateSectionCard>
+  if (wizard.phase === "success" && wizard.publishedId) {
+    return (
+      <CreateLayout>
+        <CreateSuccess
+          title="Your event is live"
+          description="People nearby can discover it in the feed and Events."
+          viewHref={`/event/${wizard.publishedId}`}
+          createAnotherHref="/create/event"
+        />
+      </CreateLayout>
+    );
+  }
 
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 flex-1"
-            onClick={() => setPhase("edit")}
-          >
-            <ArrowLeft className="size-4" />
-            Edit event
-          </Button>
-          <Button
-            type="button"
-            className="min-h-11 flex-1"
-            disabled={publishing || !canReview}
-            onClick={() => void publish()}
-          >
-            {publishing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Publishing…
-              </>
-            ) : (
-              "Publish event"
-            )}
-          </Button>
-        </div>
-      </div>
+  if (wizard.phase === "review") {
+    return (
+      <CreateLayout>
+        <CreateReview
+          eyebrow="Create · Event"
+          discovery={previewCard}
+          checklist={checklist}
+          onEdit={wizard.goEdit}
+          onPublish={() => void publish()}
+          publishing={wizard.publishing}
+          canPublish={canReview}
+          publishLabel="Publish event"
+          editLabel="Edit event"
+          summary={
+            <>
+              <p className="font-medium">Event summary</p>
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                <li>{venue.trim()}</li>
+                <li>
+                  Starts {startsAt ? new Date(startsAt).toLocaleString() : "—"}
+                </li>
+                {endsAt ? <li>Ends {new Date(endsAt).toLocaleString()}</li> : null}
+                <li>Organizer: {organizer.trim()}</li>
+              </ul>
+            </>
+          }
+        />
+      </CreateLayout>
     );
   }
 
   return (
-    <div className="atlas-optical-center mx-auto w-full max-w-lg space-y-5 pb-[calc(var(--mobile-nav-height)+6rem)] md:pb-10">
-      <div>
-        <p className="text-xs font-medium tracking-[0.16em] text-muted-foreground uppercase">
-          Create · Event
-        </p>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Create an event
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Share what’s happening — registration can stay on your external link.
-        </p>
-      </div>
+    <CreateLayout>
+      <CreateHeader
+        eyebrow="Create · Event"
+        title="Create an event"
+        description="Share what’s happening — registration can stay on your external link."
+      />
+
+      <CreateProgress
+        currentIndex={wizard.progress.currentIndex}
+        total={wizard.progress.total}
+        percent={wizard.progress.percent}
+        remainingMinutes={wizard.progress.remainingMinutes}
+        currentLabel={sectionLabel(completed[completed.length - 1])}
+      />
+
+      {draft.hasRestorableDraft ? (
+        <CreateDraftBanner
+          label={draft.draftLabel}
+          onRestore={() => {
+            draft.restoreDraft();
+            toast.success("Draft restored");
+          }}
+          onDiscard={() => {
+            draft.clearDraft();
+            toast.message("Draft cleared");
+          }}
+        />
+      ) : null}
 
       <CreateSectionCard
         id="photos"
@@ -376,6 +489,15 @@ export function CreateEventWizard() {
         />
       </CreateSectionCard>
 
+      <CreatePreviewCard
+        discovery={previewCard}
+        summary={
+          <p className="text-muted-foreground">
+            Live Atlas card — updates as you type.
+          </p>
+        }
+      />
+
       <CreateSectionCard
         id="publish"
         title="Publish"
@@ -385,10 +507,7 @@ export function CreateEventWizard() {
           type="button"
           className="min-h-11 w-full"
           disabled={!canReview}
-          onClick={() => {
-            setPhase("review");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onClick={wizard.goReview}
         >
           Review event
         </Button>
@@ -399,6 +518,6 @@ export function CreateEventWizard() {
           </p>
         ) : null}
       </CreateSectionCard>
-    </div>
+    </CreateLayout>
   );
 }
