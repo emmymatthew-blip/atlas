@@ -1,0 +1,4 @@
+# Prisma Migrate lock file
+# https://www.prisma.io/docs/orm/prisma-migrate/understanding-prisma-migrate/migration-histories#migration-lock-file
+
+provider = "postgresql"

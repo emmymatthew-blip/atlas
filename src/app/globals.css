@@ -1,26 +1,384 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Dark-first: `dark:` utilities apply unless `.light` is on the element or an ancestor */
+@custom-variant dark (&:not(.light, .light *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-display);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-energy: var(--energy);
+  --color-energy-foreground: var(--energy-foreground);
+  --color-premium: var(--premium);
+  --color-premium-foreground: var(--premium-foreground);
+  --color-creator: var(--creator);
+  --color-creator-foreground: var(--creator-foreground);
+  --color-brand-accent: var(--premium);
+  --color-brand-accent-foreground: var(--premium-foreground);
+  --color-floating: var(--floating);
+  --color-feed-scrim: var(--feed-scrim);
+  --radius-sm: calc(var(--radius) * 0.55);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-3xl: calc(var(--radius) * 2);
+  --radius-4xl: calc(var(--radius) * 2.4);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-media: var(--shadow-media);
+  --animate-duration-fast: var(--motion-fast);
+  --animate-duration-base: var(--motion-base);
+  --animate-duration-slow: var(--motion-slow);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Atlas Pulse v3 — dark (default on :root) */
+:root {
+  --background: #050505;
+  --foreground: #ffffff;
+  --surface: #111111;
+  --surface-foreground: #ffffff;
+  --card: #111111;
+  --card-foreground: #ffffff;
+  --popover: #18181b;
+  --popover-foreground: #ffffff;
+  --floating: #242428;
+  /* Atlas Rose */
+  --primary: #ff375f;
+  --primary-foreground: #ffffff;
+  --secondary: #18181b;
+  --secondary-foreground: #e4e4e7;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --accent: color-mix(in oklab, #ff375f 14%, #111111);
+  --accent-foreground: #ffe4e9;
+  /* Saves = Rose */
+  --signal: #ff375f;
+  --signal-foreground: #ffffff;
+  /* Atlas Orange */
+  --energy: #ff8a3d;
+  --energy-foreground: #1c1917;
+  /* Champagne Gold */
+  --premium: #f5c76a;
+  --premium-foreground: #1c1917;
+  /* Soft Magenta */
+  --creator: #d946ef;
+  --creator-foreground: #ffffff;
+  --brand-accent: #f5c76a;
+  --brand-accent-foreground: #1c1917;
+  --destructive: #ff453a;
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 12%);
+  --ring: #ff375f;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --feed-scrim: rgb(0 0 0 / 0.62);
+  --atlas-glow: linear-gradient(135deg, #ff375f 0%, #ff8a3d 50%, #f5c76a 100%);
+  --chart-1: #ff375f;
+  --chart-2: #ff8a3d;
+  --chart-3: #f5c76a;
+  --chart-4: #d946ef;
+  --chart-5: #a1a1aa;
+  --radius: 0.875rem;
+  --shadow-soft: 0 8px 32px rgb(0 0 0 / 0.5);
+  --shadow-media: 0 20px 50px rgb(0 0 0 / 0.6);
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --motion-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --nav-height: 3.25rem;
+  --sidebar-width: 15rem;
+  --mobile-nav-height: 4.25rem;
+  --floating-nav-inset: 0.75rem;
+  --sticky-cta-height: 4.75rem;
+  /* Mobile chrome = floating bottom tab bar only (no top header) */
+  --chrome-height: calc(
+    var(--mobile-nav-height) + var(--floating-nav-inset) +
+      env(safe-area-inset-bottom, 0px) + 0.5rem
+  );
+  --chrome-height-md: 0px;
+  --page-px: 1rem;
+  --page-px-md: 1.5rem;
+  --touch-min: 2.75rem;
+  --sidebar: #0a0a0b;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ff375f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: color-mix(in oklab, #ff375f 14%, #0a0a0b);
+  --sidebar-accent-foreground: #ffe4e9;
+  --sidebar-border: rgb(255 255 255 / 10%);
+  --sidebar-ring: #ff375f;
+  color-scheme: dark;
+}
+
+/* Keep `.dark` in sync for next-themes class attribute */
+.dark {
+  color-scheme: dark;
+}
+
+/* Atlas Pulse v3 — light (opt-in) */
+.light {
+  color-scheme: light;
+  --background: #fafafa;
+  --foreground: #09090b;
+  --surface: #ffffff;
+  --surface-foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --floating: #f4f4f5;
+  /* Atlas Rose (light) */
+  --primary: #e11d48;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --accent: color-mix(in oklab, #e11d48 10%, #ffffff);
+  --accent-foreground: #9f1239;
+  /* Saves / emotional = rose */
+  --signal: #e11d48;
+  --signal-foreground: #ffffff;
+  /* Atlas Orange — deals / trending */
+  --energy: #f97316;
+  --energy-foreground: #ffffff;
+  /* Champagne Gold — verified / premium */
+  --premium: #d4a24c;
+  --premium-foreground: #1c1917;
+  /* Soft Magenta — creator / AI */
+  --creator: #d946ef;
+  --creator-foreground: #ffffff;
+  --brand-accent: #d4a24c;
+  --brand-accent-foreground: #1c1917;
+  --destructive: #dc2626;
+  --border: rgb(9 9 11 / 10%);
+  --input: rgb(9 9 11 / 12%);
+  --ring: #e11d48;
+  --success: #059669;
+  --warning: #d97706;
+  --feed-scrim: rgb(0 0 0 / 0.55);
+  --atlas-glow: linear-gradient(135deg, #ff375f 0%, #ff8a3d 50%, #f5c76a 100%);
+  --chart-1: #e11d48;
+  --chart-2: #f97316;
+  --chart-3: #d4a24c;
+  --chart-4: #d946ef;
+  --chart-5: #71717a;
+  --shadow-soft: 0 10px 30px rgb(9 9 11 / 0.08);
+  --shadow-media: 0 16px 40px rgb(9 9 11 / 0.12);
+  --sidebar: #fafafa;
+  --sidebar-foreground: #09090b;
+  --sidebar-primary: #e11d48;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: color-mix(in oklab, #e11d48 10%, #ffffff);
+  --sidebar-accent-foreground: #9f1239;
+  --sidebar-border: rgb(9 9 11 / 10%);
+  --sidebar-ring: #e11d48;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01" on, "cv11" on;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  .font-display {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+  }
+
+  .text-display {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: 2.25rem;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .text-page {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: 1.625rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+
+  .text-section {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: 1.125rem;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .text-body {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .text-caption {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    font-weight: 400;
+  }
+
+  .text-label {
+    font-size: 0.6875rem;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .touch-target {
+    min-height: var(--touch-min);
+    min-width: var(--touch-min);
+  }
+
+  .safe-pb {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .safe-pt {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+
+  .atlas-surface {
+    background: var(--surface);
+    color: var(--surface-foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .atlas-glass {
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+
+  .atlas-glow-text {
+    background-image: var(--atlas-glow);
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+  }
+
+  .atlas-press {
+    transition:
+      transform var(--motion-fast) var(--motion-easing),
+      opacity var(--motion-fast) var(--motion-easing),
+      background-color var(--motion-base) var(--motion-easing),
+      box-shadow var(--motion-base) var(--motion-easing);
+  }
+
+  .atlas-press:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .atlas-fade-in {
+    animation: atlas-fade-in var(--motion-base) var(--motion-easing) both;
+  }
+
+  /**
+   * Optically center narrow columns in the viewport when the desktop
+   * sidebar offsets the main content area to the right.
+   */
+  .atlas-optical-center {
+    @media (min-width: 768px) {
+      translate: calc(var(--sidebar-width) / -2) 0;
+    }
+  }
+
+  @keyframes atlas-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes atlas-pulse-ring {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 12px transparent;
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+
+  .atlas-save-burst {
+    animation: atlas-pulse-ring 420ms var(--motion-easing);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-smooth {
+      scroll-behavior: auto;
+    }
+
+    .atlas-press,
+    .atlas-press:active:not(:disabled) {
+      transition: none;
+      transform: none;
+    }
+
+    .atlas-fade-in,
+    .atlas-save-burst {
+      animation: none;
+    }
+  }
 }

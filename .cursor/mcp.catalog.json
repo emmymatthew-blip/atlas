@@ -1,0 +1,179 @@
+{
+  "version": 2,
+  "description": "Atlas MCP server catalog. Runtime wiring lives in mcp.json. Enable servers in Cursor Settings → MCP after setting env vars. Never commit secrets. Last audited: 2026-07-19.",
+  "servers": [
+    {
+      "name": "github",
+      "purpose": "Repositories, issues, pull requests, and GitHub workflow operations for Atlas development.",
+      "enabled": false,
+      "installed": true,
+      "configured": true,
+      "package": "https://api.githubcopilot.com/mcp/ (official hosted GitHub MCP)",
+      "authMethod": "Bearer PAT via Authorization header",
+      "requiredEnvironmentVariables": [],
+      "optionalEnvironmentVariables": [
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "notes": "Configure github in USER mcp.json (%USERPROFILE%\\.cursor\\mcp.json) with a literal Bearer PAT. Do NOT put the token in the project mcp.json. Do NOT rely on Bearer ${env:...} for remote GitHub MCP in Cursor — it often fails (SSE 400). Project mcp.json omits github so user config wins. Template: .cursor/templates/user-mcp-github.example.json",
+      "setupInstructions": [
+        "Create a GitHub PAT with least privilege.",
+        "Add github to %USERPROFILE%\\.cursor\\mcp.json with Authorization: Bearer <PAT> (see .cursor/templates/user-mcp-github.example.json).",
+        "Or use Cursor Settings → MCP → github → pencil and paste the Bearer token.",
+        "Ensure project .cursor/mcp.json does not define github (Atlas default).",
+        "Verify: list repos / identify authenticated user."
+      ],
+      "verificationSteps": [
+        "Cursor MCP shows github Connected/Ready",
+        "Agent can identify authenticated user",
+        "Agent can list accessible repositories"
+      ]
+    },
+    {
+      "name": "filesystem",
+      "purpose": "Controlled filesystem access for docs, audits, and bulk file operations within an allowlisted root.",
+      "enabled": false,
+      "installed": true,
+      "configured": true,
+      "package": "@modelcontextprotocol/server-filesystem",
+      "authMethod": "None — allowlisted directories via CLI args only",
+      "requiredEnvironmentVariables": [],
+      "optionalEnvironmentVariables": [
+        "ATLAS_MCP_FS_ROOT"
+      ],
+      "notes": "No API key. Access is scoped by directory arguments. Atlas mcp.json passes '.' (project/workspace cwd when Cursor starts the server). Optionally point ATLAS_MCP_FS_ROOT at an absolute repo path and change args if you need a machine-specific absolute allowlist.",
+      "setupInstructions": [
+        "No secret environment variables required.",
+        "Enable filesystem in Cursor MCP settings.",
+        "Confirm tools only see the Atlas project tree."
+      ],
+      "verificationSteps": [
+        "List files under project root succeeds",
+        "Paths outside allowlist are rejected"
+      ]
+    },
+    {
+      "name": "context7",
+      "purpose": "Up-to-date library documentation retrieval (Next.js, Prisma, Tailwind, Zod, etc.).",
+      "enabled": false,
+      "installed": true,
+      "configured": true,
+      "package": "@upstash/context7-mcp",
+      "authMethod": "API key (recommended) — anonymous mode works with lower rate limits",
+      "requiredEnvironmentVariables": [
+        "CONTEXT7_API_KEY"
+      ],
+      "optionalEnvironmentVariables": [
+        "CONTEXT7_API_BASE_URL",
+        "CONTEXT7_BASE_URL"
+      ],
+      "notes": "Implementation: Upstash Context7 MCP (@upstash/context7-mcp). CONTEXT7_API_KEY is strongly recommended for Atlas (wired in mcp.json). Without a key, some setups still run anonymously with stricter rate limits. CONTEXT7_API_BASE_URL overrides the API base (default https://context7.com/api). CONTEXT7_BASE_URL is an Atlas .env.example alias/placeholder — prefer CONTEXT7_API_BASE_URL if the package version supports it. Keys typically start with ctx7sk.",
+      "setupInstructions": [
+        "Create an API key at https://context7.com/dashboard",
+        "Set CONTEXT7_API_KEY in environment / .env.local",
+        "Enable context7 in Cursor MCP",
+        "Ask for current docs for a dependency (e.g. Prisma client)"
+      ],
+      "verificationSteps": [
+        "context7 server Connected/Ready",
+        "Agent retrieves library docs without auth errors"
+      ]
+    },
+    {
+      "name": "playwright",
+      "purpose": "Browser automation for E2E verification, screenshots, and UI regression checks.",
+      "enabled": false,
+      "installed": true,
+      "configured": true,
+      "package": "@playwright/mcp",
+      "authMethod": "None",
+      "requiredEnvironmentVariables": [],
+      "optionalEnvironmentVariables": [
+        "PLAYWRIGHT_BROWSER_PATH",
+        "PLAYWRIGHT_BROWSERS_PATH"
+      ],
+      "notes": "No auth. Optional browser path vars only for custom browser installs. Prefer against localhost/staging only.",
+      "setupInstructions": [
+        "Ensure Node.js 18+ (Atlas uses 20+/22).",
+        "Enable playwright MCP in Cursor.",
+        "On first run, allow Playwright to download browsers if prompted."
+      ],
+      "verificationSteps": [
+        "Server starts without errors",
+        "Can open http://localhost:3000 while npm run dev is running"
+      ]
+    },
+    {
+      "name": "browser",
+      "purpose": "Lightweight Puppeteer-based page inspection during reviews.",
+      "enabled": false,
+      "installed": true,
+      "configured": true,
+      "package": "@modelcontextprotocol/server-puppeteer",
+      "authMethod": "None",
+      "requiredEnvironmentVariables": [],
+      "optionalEnvironmentVariables": [],
+      "notes": "WARNING: @modelcontextprotocol/server-puppeteer is deprecated on npm. Prefer Playwright MCP for new Atlas verification. Keep enabled only if you still need Puppeteer tools.",
+      "setupInstructions": [
+        "Prefer Playwright over this server.",
+        "Enable only if needed for legacy Puppeteer flows."
+      ],
+      "verificationSteps": [
+        "Server starts, or disable if deprecated package fails"
+      ]
+    },
+    {
+      "name": "supabase",
+      "purpose": "Future: Supabase project management, Auth, and SQL helpers.",
+      "enabled": false,
+      "installed": false,
+      "configured": false,
+      "package": null,
+      "authMethod": "TBD",
+      "requiredEnvironmentVariables": [
+        "SUPABASE_ACCESS_TOKEN",
+        "SUPABASE_PROJECT_REF"
+      ],
+      "optionalEnvironmentVariables": [],
+      "notes": "Placeholder — not wired in mcp.json.",
+      "setupInstructions": [
+        "Do not enable until an official/supported Supabase MCP is chosen."
+      ],
+      "verificationSteps": []
+    },
+    {
+      "name": "posthog",
+      "purpose": "Future: analytics event and insight inspection.",
+      "enabled": false,
+      "installed": false,
+      "configured": false,
+      "package": null,
+      "authMethod": "TBD",
+      "requiredEnvironmentVariables": [
+        "POSTHOG_PERSONAL_API_KEY",
+        "POSTHOG_HOST"
+      ],
+      "optionalEnvironmentVariables": [],
+      "notes": "Placeholder — not wired in mcp.json. App already uses NEXT_PUBLIC_POSTHOG_* / POSTHOG_* for product analytics (separate from MCP).",
+      "setupInstructions": [
+        "Placeholder for a future PostHog MCP."
+      ],
+      "verificationSteps": []
+    },
+    {
+      "name": "atlas-internal",
+      "purpose": "Future: Atlas-specific tools (GeoService probes, seed helpers, audit scripts).",
+      "enabled": false,
+      "installed": false,
+      "configured": false,
+      "package": null,
+      "authMethod": "None planned",
+      "requiredEnvironmentVariables": [],
+      "optionalEnvironmentVariables": [],
+      "notes": "Placeholder for Atlas-owned tooling.",
+      "setupInstructions": [
+        "Implement as a custom MCP server in a later phase."
+      ],
+      "verificationSteps": []
+    }
+  ]
+}

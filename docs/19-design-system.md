@@ -4,8 +4,12 @@
 
 > **Project Codename:** Atlas
 > **Document Version:** 1.0.0
-> **Status:** Draft
+> **Status:** Draft (superseded for implementation)
 > **Category:** Product Design Architecture
+>
+> **Canonical guidelines:** [ATLAS-DESIGN-SYSTEM.md](./ATLAS-DESIGN-SYSTEM.md) (Atlas Pulse — dark-first)  
+> **Status:** [IMPLEMENTATION-STATUS.md](./IMPLEMENTATION-STATUS.md)  
+> **Audit:** [UI-UX-AUDIT.md](./UI-UX-AUDIT.md)
 
 ---
 

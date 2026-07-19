@@ -1,0 +1,1250 @@
+// Atlas Platform — Prisma Schema (Milestone 2)
+//
+// Architecture:
+// - Discovery = core content entity (UI component: DiscoveryCard)
+// - Place = core entity for areas / destinations
+// - Supabase Auth owns credentials (auth.users)
+// - public.users.id = auth.users.id (never store passwords)
+// - Feed-first: discoveries indexed for ranking / pagination
+// - WhatsApp contact → InteractionType.WHATSAPP_CONTACT
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  USER
+  BUSINESS_OWNER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum DiscoveryType {
+  PRODUCT
+  SERVICE
+  BUSINESS
+  EVENT
+  DEAL
+  POST
+  /// Community / creator content (Milestone 12)
+  GUIDE
+  RECOMMENDATION
+  LIST
+  LOCAL_TIP
+  /// High-value categories (Milestone 14) — still Discovery entities
+  JOB
+  PROPERTY
+}
+
+/// Service pricing presentation (Discovery.type = SERVICE). Products keep using `price`.
+enum PricingType {
+  FIXED_PRICE
+  STARTING_FROM
+  REQUEST_QUOTE
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  TEMPORARY
+}
+
+enum ExperienceLevel {
+  ENTRY
+  MID
+  SENIOR
+  EXECUTIVE
+  ANY
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  OFFICE
+  LAND
+  SHORT_LET
+}
+
+enum PropertyListingType {
+  FOR_SALE
+  FOR_RENT
+  SHORT_LET
+}
+
+enum CreatorType {
+  COMMUNITY_EXPLORER
+  LOCAL_EXPERT
+  CONTENT_CREATOR
+  BUSINESS_CREATOR
+}
+
+enum CreatorStatus {
+  INACTIVE
+  ACTIVE
+  SUSPENDED
+}
+
+enum CollaborationStatus {
+  INTEREST
+  PROPOSED
+  ACTIVE
+  ENDED
+}
+
+enum DiscoveryStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  EXPIRED
+  SCHEDULED
+}
+
+enum BusinessPlan {
+  FREE
+  BUSINESS_PRO
+  ENTERPRISE
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum LeadType {
+  WHATSAPP_CONTACT
+  PHONE_CLICK
+  WEBSITE_CLICK
+  PROFILE_INTEREST
+  QUOTE_REQUEST
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum Visibility {
+  PUBLIC
+  UNLISTED
+  PRIVATE
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum InteractionType {
+  VIEW
+  PRODUCT_VIEW
+  EVENT_VIEW
+  JOB_VIEW
+  PROPERTY_VIEW
+  SAVE
+  SHARE
+  WHATSAPP_CONTACT
+  FOLLOW
+  HIDE
+  REPORT
+  CLICK
+}
+
+enum ProductCondition {
+  NEW
+  USED
+  REFURBISHED
+}
+
+enum ProductAvailability {
+  AVAILABLE
+  RESERVED
+  SOLD
+  UNAVAILABLE
+}
+
+enum FollowTargetType {
+  USER
+  BUSINESS
+  CATEGORY
+  PLACE
+  LOCATION
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+}
+
+enum BusinessEventType {
+  PROFILE_VIEW
+  WHATSAPP_CLICK
+  PHONE_CLICK
+  WEBSITE_CLICK
+  LEAD_GENERATED
+}
+
+enum SavedTargetType {
+  DISCOVERY
+  BUSINESS
+}
+
+enum NotificationType {
+  DISCOVERY_UPDATE
+  BUSINESS_UPDATE
+  EVENT_REMINDER
+  DEAL_EXPIRING
+  FOLLOW_ACTIVITY
+  SYSTEM
+  NEW_FOLLOWER
+  DISCOVERY_VIEWS
+  WHATSAPP_CONTACT
+  PERFORMANCE_UPDATE
+  QUOTE_REQUEST
+  QUOTE_RECEIVED
+  QUOTE_ACCEPTED
+  QUOTE_DECLINED
+}
+
+/// Quote workflow lifecycle (request + decision). Not a Discovery type.
+enum QuoteWorkflowStatus {
+  REQUESTED
+  VIEWED
+  QUOTE_SENT
+  CUSTOMER_ACCEPTED
+  CUSTOMER_DECLINED
+  EXPIRED
+  COMPLETED
+}
+
+enum QuoteAttachmentType {
+  IMAGE
+  DOCUMENT
+}
+
+enum QuoteQuestionInputType {
+  TEXT
+  TEXTAREA
+  SELECT
+  NUMBER
+}
+
+enum QuoteProposalStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+  EXPIRED
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  EMAIL
+  WHATSAPP
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+  WEB
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  READ
+  FAILED
+}
+
+enum ReportTargetType {
+  DISCOVERY
+  BUSINESS
+  USER
+}
+
+enum ReportReason {
+  SPAM
+  FRAUD
+  /// High-value categories (fake jobs / fake properties / scams)
+  SCAM
+  INCORRECT_INFORMATION
+  INAPPROPRIATE_CONTENT
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum AuditAction {
+  HIDE_DISCOVERY
+  SUSPEND_USER
+  REVIEW_BUSINESS
+  RESOLVE_REPORT
+  DISMISS_REPORT
+  VERIFY_BUSINESS
+  SYSTEM
+}
+
+// ---------------------------------------------------------------------------
+// User + Profile (linked to auth.users)
+// ---------------------------------------------------------------------------
+
+/// Public user row. id MUST equal auth.users.id from Supabase Auth.
+model User {
+  id        String     @id @db.Uuid
+  email     String     @unique
+  phone     String?
+  username  String?    @unique
+  avatarUrl String?    @map("avatar_url")
+  role      UserRole   @default(USER)
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
+
+  profile      Profile?
+  businesses   Business[]
+  discoveries  Discovery[]    @relation("DiscoveryCreator")
+  interactions Interaction[]
+  collections  Collection[]
+  follows      Follow[]
+  searchHistory SearchHistory[]
+  savedItems   SavedItem[]
+  notifications Notification[]
+  notificationPreference NotificationPreference?
+  reportsFiled Report[] @relation("ReportReporter")
+  auditLogs    AuditLog[]
+  userEmbedding UserEmbedding?
+  collaborationsAsCreator CreatorCollaboration[] @relation("CollaborationCreator")
+  deviceTokens DeviceToken[]
+  quoteRequestsAsCustomer QuoteRequest[] @relation("QuoteRequestCustomer")
+  quoteRequestsAsProvider QuoteRequest[] @relation("QuoteRequestProvider")
+  quotesAsProvider        Quote[]         @relation("QuoteProvider")
+
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model Profile {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @unique @map("user_id") @db.Uuid
+  displayName String? @map("display_name")
+  bio        String?
+  locationId String?  @map("location_id") @db.Uuid
+  interests  String[] @default([])
+  /// Creator capability layer (contributors, not influencers-only)
+  creatorStatus       CreatorStatus @default(INACTIVE) @map("creator_status")
+  creatorType         CreatorType?  @map("creator_type")
+  creatorBio          String?       @map("creator_bio")
+  creatorCategories   String[]      @default([]) @map("creator_categories")
+  creatorLocations    String[]      @default([]) @map("creator_locations")
+  reputationScore     Float         @default(0) @map("reputation_score")
+  localExpert         Boolean       @default(false) @map("local_expert")
+  creatorActivatedAt  DateTime?     @map("creator_activated_at")
+  /// Globalization preferences (Milestone 15)
+  countryCode         String?       @map("country_code") // ISO 3166-1 alpha-2: NG, GB, US…
+  preferredCurrency   String        @default("NGN") @map("preferred_currency")
+  language            String        @default("en")
+  timezone            String        @default("Africa/Lagos")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([locationId])
+  @@index([creatorStatus])
+  @@index([reputationScore])
+  @@index([localExpert])
+  @@index([countryCode])
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Geography
+// ---------------------------------------------------------------------------
+
+model Location {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  country          String
+  /// ISO 3166-1 alpha-2 for scalable multi-country ops
+  countryCode      String?  @map("country_code")
+  region           String?
+  city             String
+  district         String?
+  address          String?
+  /// External provider ids (Atlas UUID is always primary identity)
+  googlePlaceId    String?  @unique @map("google_place_id")
+  mapboxPlaceId    String?  @unique @map("mapbox_place_id")
+  osmPlaceId       String?  @unique @map("osm_place_id")
+  herePlaceId      String?  @unique @map("here_place_id")
+  formattedAddress String?  @map("formatted_address")
+  /// Center point (districts/cities are areas — prefer viewport/polygon when set)
+  latitude         Float?
+  longitude        Float?
+  /// Viewport bounds: { north, south, east, west }
+  viewport         Json?
+  /// Future GeoJSON Polygon for district/city boundaries
+  polygon          Json?
+  plusCode         String?  @map("plus_code")
+  /// IANA timezone for local ranking / schedules
+  timezone         String?
+  /// Default currency hint for this geography
+  currencyCode     String?  @map("currency_code")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  profiles      Profile[]
+  places        Place[]
+  businesses    Business[]
+  discoveries   Discovery[]
+  campaigns     Campaign[]
+  quoteRequests QuoteRequest[]
+
+  @@index([country, city])
+  @@index([countryCode, city])
+  @@index([latitude, longitude])
+  @@map("locations")
+}
+
+/// Named destination / area that can contain businesses and discoveries.
+model Place {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String
+  slug             String    @unique
+  description      String?
+  locationId       String?   @map("location_id") @db.Uuid
+  /// External provider ids (Atlas UUID is always primary identity)
+  googlePlaceId    String?   @unique @map("google_place_id")
+  mapboxPlaceId    String?   @unique @map("mapbox_place_id")
+  osmPlaceId       String?   @unique @map("osm_place_id")
+  herePlaceId      String?   @unique @map("here_place_id")
+  formattedAddress String?   @map("formatted_address")
+  rating           Float?
+  /// Provider place types (e.g. shopping_mall, restaurant)
+  types            String[]  @default([])
+  website          String?
+  phone            String?
+  openingHours     Json?     @map("opening_hours")
+  latitude         Float?
+  longitude        Float?
+  placeType        String?   @map("place_type")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  location    Location?   @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  businesses  Business[]
+  discoveries Discovery[]
+
+  @@index([locationId])
+  @@index([name])
+  @@map("places")
+}
+
+/// Multi-type geo cache (autocomplete, details, reverse, nearby).
+model GeoCache {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cacheKey  String   @unique @map("cache_key")
+  cacheType String   @map("cache_type")
+  query     String?
+  provider  String?
+  payload   Json
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@index([cacheType])
+  @@map("geo_cache")
+}
+
+// ---------------------------------------------------------------------------
+// Taxonomy
+// ---------------------------------------------------------------------------
+
+model Category {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  slug           String          @unique
+  description    String?
+  icon           String?
+  color          String?
+  parentId       String?         @map("parent_id") @db.Uuid
+  /// Empty array = available for every discovery type
+  discoveryTypes DiscoveryType[] @default([]) @map("discovery_types")
+  /// Search / recommend tokens (stored data — not hard-coded in app UI)
+  keywords       String[]        @default([])
+  isActive       Boolean         @default(true) @map("is_active")
+  isPopular      Boolean         @default(false) @map("is_popular")
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  parent              Category?                   @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children            Category[]                  @relation("CategoryTree")
+  businesses          Business[]
+  discoveries         Discovery[]
+  quoteRequests       QuoteRequest[]
+  secondaryBusinesses BusinessSecondaryCategory[]
+
+  @@index([parentId, sortOrder])
+  @@index([isActive, sortOrder])
+  @@index([isPopular])
+  @@map("categories")
+}
+
+/// Secondary categories for a business (primary remains Business.categoryId).
+model BusinessSecondaryCategory {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, categoryId])
+  @@index([categoryId])
+  @@map("business_secondary_categories")
+}
+
+// ---------------------------------------------------------------------------
+// Business
+// ---------------------------------------------------------------------------
+
+model Business {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId              String             @map("owner_id") @db.Uuid
+  name                 String
+  slug                 String             @unique
+  description          String?
+  categoryId           String?            @map("category_id") @db.Uuid
+  locationId           String?            @map("location_id") @db.Uuid
+  placeId              String?            @map("place_id") @db.Uuid
+  phone                String?
+  whatsapp             String?
+  website              String?
+  logoUrl              String?            @map("logo_url")
+  coverUrl             String?            @map("cover_url")
+  openingHours         Json?              @map("opening_hours")
+  /// Free-text specialty tags (e.g. "Wedding photography", "Drone")
+  specialties          String[]           @default([])
+  /// Foundation only — full verification workflow comes later
+  verificationStatus   VerificationStatus @default(UNVERIFIED) @map("verification_status")
+  /// Convenience flag synced with verificationStatus === VERIFIED
+  verified             Boolean            @default(false)
+  publishedAt          DateTime?          @map("published_at")
+  /// Cached growth score 0–100 (recomputed by analytics)
+  growthScore          Float              @default(0) @map("growth_score")
+  /// Estimated response activity foundation (0–1)
+  responseRate         Float?             @map("response_rate")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  deletedAt            DateTime?          @map("deleted_at")
+
+  owner               User                        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  category            Category?                   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  secondaryCategories BusinessSecondaryCategory[]
+  location            Location?                   @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  place               Place?                      @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  discoveries         Discovery[]
+  events              BusinessEvent[]
+  collaborations      CreatorCollaboration[]
+  campaigns           Campaign[]
+  leads               BusinessLead[]
+  subscription        BusinessSubscription?
+  quoteRequests       QuoteRequest[]
+  quotes              Quote[]
+
+  @@index([ownerId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([placeId])
+  @@index([verified])
+  @@index([verificationStatus])
+  @@index([growthScore])
+  @@map("businesses")
+}
+
+/// Lightweight business engagement events (profile views, WhatsApp clicks).
+model BusinessEvent {
+  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String            @map("business_id") @db.Uuid
+  userId     String?           @map("user_id") @db.Uuid
+  type       BusinessEventType
+  metadata   Json?
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, type])
+  @@index([createdAt])
+  @@map("business_events")
+}
+
+// ---------------------------------------------------------------------------
+// Discovery (core content entity)
+// ---------------------------------------------------------------------------
+
+model Discovery {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  creatorId   String          @map("creator_id") @db.Uuid
+  businessId  String?         @map("business_id") @db.Uuid
+  type        DiscoveryType
+  title       String
+  description String?
+  categoryId  String?         @map("category_id") @db.Uuid
+  locationId  String?         @map("location_id") @db.Uuid
+  placeId     String?         @map("place_id") @db.Uuid
+  /// Optional WhatsApp contact for this discovery (external communication)
+  whatsapp    String?
+  price       Decimal?        @db.Decimal(12, 2)
+  currency    String?         @default("NGN")
+  /// Service pricing mode (SERVICE discoveries). Null for other types.
+  pricingType   PricingType? @map("pricing_type")
+  /// When true, customers can open Request Quote (typically REQUEST_QUOTE).
+  quoteEnabled  Boolean      @default(false) @map("quote_enabled")
+  /// Display floor for STARTING_FROM services (products still use `price`).
+  startingPrice Decimal?     @map("starting_price") @db.Decimal(12, 2)
+  /// Product marketplace fields (PRODUCT / DEAL)
+  condition   ProductCondition? @map("condition")
+  availability ProductAvailability? @default(AVAILABLE) @map("availability")
+  /// Event fields
+  venue       String?
+  startsAt    DateTime?       @map("starts_at")
+  endsAt      DateTime?       @map("ends_at")
+  organizer   String?
+  externalUrl String?         @map("external_url")
+  /// Job fields (type = JOB)
+  employmentType  EmploymentType?  @map("employment_type")
+  experienceLevel ExperienceLevel? @map("experience_level")
+  salaryMin       Decimal?         @map("salary_min") @db.Decimal(12, 2)
+  salaryMax       Decimal?         @map("salary_max") @db.Decimal(12, 2)
+  requirements    String?
+  /// Property fields (type = PROPERTY)
+  propertyType    PropertyType?        @map("property_type")
+  listingType     PropertyListingType? @map("listing_type")
+  bedrooms        Int?
+  bathrooms       Int?
+  /// Amenities / highlights (newline or comma separated)
+  features        String?
+  status      DiscoveryStatus @default(DRAFT)
+  visibility  Visibility      @default(PUBLIC)
+  expiresAt   DateTime?       @map("expires_at")
+  /// Content calendar — publish later (status SCHEDULED until then)
+  scheduledAt DateTime?       @map("scheduled_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+
+  creator      User           @relation("DiscoveryCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  business     Business?      @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  category     Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  location     Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  place        Place?         @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  media        Media[]
+  interactions Interaction[]
+  collectionItems CollectionItem[]
+  contentEmbedding ContentEmbedding?
+  enrichment   DiscoveryEnrichment?
+  collaborations CreatorCollaboration[]
+  campaigns    Campaign[]
+  leads        BusinessLead[]
+  quoteRequests QuoteRequest[]
+  quoteQuestions QuoteQuestion[]
+
+  @@index([creatorId])
+  @@index([businessId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([placeId])
+  @@index([type, status, createdAt])
+  @@index([status, visibility, createdAt])
+  @@index([expiresAt])
+  @@index([startsAt])
+  @@index([scheduledAt])
+  @@index([employmentType])
+  @@index([propertyType, listingType])
+  @@index([pricingType])
+  @@index([quoteEnabled])
+  @@map("discoveries")
+}
+
+model Media {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  discoveryId  String    @map("discovery_id") @db.Uuid
+  url          String
+  type         MediaType @default(IMAGE)
+  thumbnailUrl String?   @map("thumbnail_url")
+  width        Int?
+  height       Int?
+  sizeBytes    Int?      @map("size_bytes")
+  mimeType     String?   @map("mime_type")
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  discovery Discovery @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@index([discoveryId, sortOrder])
+  @@map("media")
+}
+
+// ---------------------------------------------------------------------------
+// Engagement
+// ---------------------------------------------------------------------------
+
+model Interaction {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  discoveryId String          @map("discovery_id") @db.Uuid
+  type        InteractionType
+  metadata    Json?
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  discovery Discovery @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([discoveryId, type])
+  @@index([createdAt])
+  @@map("interactions")
+}
+
+model Collection {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String     @map("user_id") @db.Uuid
+  name        String
+  description String?
+  slug        String?    @unique
+  visibility  Visibility @default(PRIVATE)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  deletedAt   DateTime?  @map("deleted_at")
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CollectionItem[]
+
+  @@index([userId])
+  @@index([visibility])
+  @@map("collections")
+}
+
+/// Foundation for future sponsored / brand collaborations (no payments yet).
+model CreatorCollaboration {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  creatorId   String               @map("creator_id") @db.Uuid
+  businessId  String               @map("business_id") @db.Uuid
+  discoveryId String?              @map("discovery_id") @db.Uuid
+  status      CollaborationStatus  @default(INTEREST)
+  notes       String?
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  creator  User       @relation("CollaborationCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  discovery Discovery? @relation(fields: [discoveryId], references: [id], onDelete: SetNull)
+
+  @@index([creatorId, status])
+  @@index([businessId, status])
+  @@map("creator_collaborations")
+}
+
+model CollectionItem {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  collectionId String   @map("collection_id") @db.Uuid
+  discoveryId  String   @map("discovery_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  discovery  Discovery  @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, discoveryId])
+  @@index([discoveryId])
+  @@map("collection_items")
+}
+
+model Follow {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  targetType FollowTargetType @map("target_type")
+  targetId   String           @map("target_id") @db.Uuid
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([targetType, targetId])
+  @@map("follows")
+}
+
+/// User-facing saves for discoveries and businesses.
+model SavedItem {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String          @map("user_id") @db.Uuid
+  targetType SavedTargetType @map("target_type")
+  targetId   String          @map("target_id") @db.Uuid
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId, createdAt])
+  @@index([targetType, targetId])
+  @@map("saved_items")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String
+  message   String
+  data      Json?
+  channel   NotificationChannel @default(IN_APP)
+  status    NotificationStatus  @default(PENDING)
+  createdAt DateTime            @default(now()) @map("created_at")
+  readAt    DateTime?           @map("read_at")
+  deletedAt DateTime?           @map("deleted_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([type, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                 String   @unique @map("user_id") @db.Uuid
+  discoveryAlerts        Boolean  @default(true) @map("discovery_alerts")
+  businessUpdates        Boolean  @default(true) @map("business_updates")
+  eventReminders         Boolean  @default(true) @map("event_reminders")
+  marketingNotifications Boolean  @default(false) @map("marketing_notifications")
+  /// Delivery channel foundation (providers not wired yet)
+  pushEnabled            Boolean  @default(false) @map("push_enabled")
+  emailEnabled           Boolean  @default(true) @map("email_enabled")
+  whatsappEnabled        Boolean  @default(false) @map("whatsapp_enabled")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// Push device registration (iOS / Android / Web Push). Providers wire later.
+model DeviceToken {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  token        String
+  platform     DevicePlatform
+  userAgent    String?        @map("user_agent")
+  lastActiveAt DateTime       @default(now()) @map("last_active_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  revokedAt    DateTime?      @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId, platform])
+  @@index([revokedAt])
+  @@map("device_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+model SearchHistory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  query     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([query])
+  @@map("search_history")
+}
+
+// ---------------------------------------------------------------------------
+// Moderation + Admin audit
+// ---------------------------------------------------------------------------
+
+model Report {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reporterId  String           @map("reporter_id") @db.Uuid
+  targetType  ReportTargetType @map("target_type")
+  targetId    String           @map("target_id") @db.Uuid
+  reason      ReportReason
+  details     String?
+  status      ReportStatus     @default(OPEN)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  resolvedAt  DateTime?        @map("resolved_at")
+  resolvedBy  String?          @map("resolved_by") @db.Uuid
+
+  reporter User @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@map("reports")
+}
+
+model AuditLog {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String      @map("actor_id") @db.Uuid
+  action     AuditAction
+  targetType String?     @map("target_type")
+  targetId   String?     @map("target_id") @db.Uuid
+  metadata   Json?
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// AI / embeddings (Milestone 11)
+// Vectors stored as JSON number[] for portability; pgvector column optional
+// via migration when the extension is available (Supabase production).
+// ---------------------------------------------------------------------------
+
+enum AiJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AiJobType {
+  ENRICH_DISCOVERY
+  EMBED_USER
+  MODERATE_DISCOVERY
+}
+
+/// Dense vector for a discovery — used by semantic search + feed AI relevance.
+model ContentEmbedding {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  discoveryId String   @unique @map("discovery_id") @db.Uuid
+  model       String   @default("local-hash-v1")
+  dimensions  Int      @default(384)
+  /// Portable float array (primary runtime path)
+  vector      Json
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  discovery Discovery @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@index([model])
+  @@map("content_embeddings")
+}
+
+/// Dense vector + preference profile for a user.
+model UserEmbedding {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  model        String   @default("local-hash-v1")
+  dimensions   Int      @default(384)
+  vector       Json
+  /// Human-readable preference profile derived from behavior
+  preferences  Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_embeddings")
+}
+
+/// AI enrichment output for a discovery (tags, quality, moderation hints).
+model DiscoveryEnrichment {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  discoveryId        String   @unique @map("discovery_id") @db.Uuid
+  tags               String[] @default([])
+  keywords           String[] @default([])
+  relatedCategories  String[] @default([]) @map("related_categories")
+  qualityScore       Float    @default(0) @map("quality_score")
+  spamScore          Float    @default(0) @map("spam_score")
+  unsafeScore        Float    @default(0) @map("unsafe_score")
+  duplicateOfId      String?  @map("duplicate_of_id") @db.Uuid
+  moderationFlags    String[] @default([]) @map("moderation_flags")
+  model              String? 
+  processedAt        DateTime @default(now()) @map("processed_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  discovery Discovery @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@index([qualityScore])
+  @@index([spamScore])
+  @@map("discovery_enrichments")
+}
+
+/// Lightweight background job queue — AI must not block user actions.
+model AiJob {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type        AiJobType
+  payload     Json
+  status      AiJobStatus @default(PENDING)
+  attempts    Int         @default(0)
+  lastError   String?     @map("last_error")
+  runAfter    DateTime    @default(now()) @map("run_after")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  completedAt DateTime?   @map("completed_at")
+
+  @@index([status, runAfter])
+  @@index([type, status])
+  @@map("ai_jobs")
+}
+
+// ---------------------------------------------------------------------------
+// Business growth (Milestone 13) — tools & insights, not ads-only
+// ---------------------------------------------------------------------------
+
+/// Promoted discovery foundation (product language: Promotion).
+/// Ranking still requires quality + relevance + trust — never highest-bidder-wins.
+model Campaign {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId   String         @map("business_id") @db.Uuid
+  discoveryId  String         @map("discovery_id") @db.Uuid
+  name         String
+  /// Target audience hints (categories, interests) — not paid targeting lock-in
+  audience     Json?
+  locationId   String?        @map("location_id") @db.Uuid
+  locationHint String?        @map("location_hint")
+  /// Soft budget intent for future billing (no charges yet)
+  budget       Decimal?       @db.Decimal(12, 2)
+  currency     String         @default("NGN")
+  startsAt     DateTime       @map("starts_at")
+  endsAt       DateTime       @map("ends_at")
+  status       CampaignStatus @default(DRAFT)
+  /// Capped soft boost (never guarantees top rank)
+  boostWeight  Float          @default(0.12) @map("boost_weight")
+  /// Abuse / quality flags from entitlement checks
+  moderationFlags String[]    @default([]) @map("moderation_flags")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  business  Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  discovery Discovery @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+  location  Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+  @@index([discoveryId, status])
+  @@index([status, startsAt, endsAt])
+  @@map("campaigns")
+}
+
+model BusinessLead {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  discoveryId String?  @map("discovery_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  type        LeadType
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  business  Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  discovery Discovery? @relation(fields: [discoveryId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([type, createdAt])
+  @@map("business_leads")
+}
+
+/// Subscription foundation — billing not implemented.
+model BusinessSubscription {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String            @unique @map("business_id") @db.Uuid
+  plan      BusinessPlan       @default(FREE)
+  status    SubscriptionStatus @default(ACTIVE)
+  features  Json?
+  startedAt DateTime           @default(now()) @map("started_at")
+  endsAt    DateTime?          @map("ends_at")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([plan, status])
+  @@map("business_subscriptions")
+}
+
+// ---------------------------------------------------------------------------
+// Quote Engine — SERVICE discovery pricing workflow (not a Discovery type)
+// ---------------------------------------------------------------------------
+
+model QuoteRequest {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId         String              @map("customer_id") @db.Uuid
+  providerId         String              @map("provider_id") @db.Uuid
+  businessId         String?             @map("business_id") @db.Uuid
+  discoveryId        String              @map("discovery_id") @db.Uuid
+  serviceCategoryId  String?             @map("service_category_id") @db.Uuid
+  title              String
+  description        String
+  projectDate        DateTime?           @map("project_date")
+  locationId         String?             @map("location_id") @db.Uuid
+  locationText       String?             @map("location_text")
+  timeline           String?
+  budgetMin          Decimal?            @map("budget_min") @db.Decimal(12, 2)
+  budgetMax          Decimal?            @map("budget_max") @db.Decimal(12, 2)
+  budgetLabel        String?             @map("budget_label")
+  currency           String              @default("NGN")
+  status             QuoteWorkflowStatus @default(REQUESTED)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  deletedAt          DateTime?           @map("deleted_at")
+
+  customer        User              @relation("QuoteRequestCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  provider        User              @relation("QuoteRequestProvider", fields: [providerId], references: [id], onDelete: Cascade)
+  business        Business?         @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  discovery       Discovery         @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+  serviceCategory Category?         @relation(fields: [serviceCategoryId], references: [id], onDelete: SetNull)
+  location        Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  answers         QuoteAnswer[]
+  attachments     QuoteAttachment[]
+  quotes          Quote[]
+
+  @@index([customerId, createdAt])
+  @@index([providerId, status, createdAt])
+  @@index([businessId, status, createdAt])
+  @@index([discoveryId])
+  @@index([status, createdAt])
+  @@map("quote_requests")
+}
+
+/// Reusable / per-service question templates for quote requests.
+model QuoteQuestion {
+  id            String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Category-level templates (null when discovery-scoped).
+  categorySlug  String?                @map("category_slug")
+  /// Service-specific form fields (set from create form builder).
+  discoveryId   String?                @map("discovery_id") @db.Uuid
+  questionKey   String                 @map("question_key")
+  questionLabel String                 @map("question_label")
+  inputType     QuoteQuestionInputType @default(TEXT) @map("input_type")
+  options       Json?
+  placeholder   String?
+  required      Boolean                @default(false)
+  sortOrder     Int                    @default(0) @map("sort_order")
+  active        Boolean                @default(true)
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  discovery Discovery?    @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+  answers   QuoteAnswer[]
+
+  @@unique([categorySlug, questionKey])
+  @@index([categorySlug, sortOrder])
+  @@index([discoveryId, sortOrder])
+  @@index([discoveryId, questionKey])
+  @@index([active])
+  @@map("quote_questions")
+}
+
+model QuoteAnswer {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteRequestId String   @map("quote_request_id") @db.Uuid
+  questionId     String?  @map("question_id") @db.Uuid
+  questionKey    String   @map("question_key")
+  questionLabel  String   @map("question_label")
+  answer         String
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  quoteRequest QuoteRequest  @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+  question     QuoteQuestion? @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@index([quoteRequestId, sortOrder])
+  @@map("quote_answers")
+}
+
+model QuoteAttachment {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteRequestId String              @map("quote_request_id") @db.Uuid
+  url            String
+  type           QuoteAttachmentType @default(IMAGE)
+  thumbnailUrl   String?             @map("thumbnail_url")
+  fileName       String?             @map("file_name")
+  mimeType       String?             @map("mime_type")
+  sizeBytes      Int?                @map("size_bytes")
+  sortOrder      Int                 @default(0) @map("sort_order")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+
+  @@index([quoteRequestId, sortOrder])
+  @@map("quote_attachments")
+}
+
+model Quote {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteRequestId String              @map("quote_request_id") @db.Uuid
+  providerId     String              @map("provider_id") @db.Uuid
+  businessId     String?             @map("business_id") @db.Uuid
+  title          String
+  description    String
+  subtotal       Decimal             @db.Decimal(12, 2)
+  discount       Decimal?            @db.Decimal(12, 2)
+  total          Decimal             @db.Decimal(12, 2)
+  currency       String              @default("NGN")
+  /// Packages / line items [{label, description?, amount, quantity?}]
+  lineItems      Json?               @map("line_items")
+  notes          String?
+  validUntil     DateTime?           @map("valid_until")
+  status         QuoteProposalStatus @default(SENT)
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  deletedAt      DateTime?           @map("deleted_at")
+
+  quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+  provider     User         @relation("QuoteProvider", fields: [providerId], references: [id], onDelete: Cascade)
+  business     Business?    @relation(fields: [businessId], references: [id], onDelete: SetNull)
+
+  @@index([quoteRequestId, createdAt])
+  @@index([providerId, status])
+  @@index([businessId, status])
+  @@index([status, createdAt])
+  @@map("quotes")
+}

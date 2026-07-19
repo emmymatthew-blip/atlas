@@ -1,0 +1,22 @@
+# Cursor user MCP — GitHub (local secrets)
+#
+# Why this file exists:
+# Cursor's remote GitHub MCP often fails with Authorization: Bearer ${env:...}
+# (empty/unresolved header → SSE 400 / auth=unknown).
+# A literal Bearer token works. Never put that token in the *project* mcp.json
+# (it would be committed). Keep GitHub auth in this *user* file instead.
+#
+# Path (Windows): %USERPROFILE%\.cursor\mcp.json
+# Atlas project .cursor/mcp.json intentionally does NOT define "github".
+
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer YOUR_GITHUB_PAT"
+      }
+    }
+  }
+}
