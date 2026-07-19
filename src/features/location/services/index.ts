@@ -5,7 +5,16 @@ export {
   updateUserLocationPreference,
 } from "./location-service";
 export { GeoService, autocompleteLocations, resolveLocationSelection } from "./geo-service";
-export { readGeoCache, writeGeoCache, geoCacheKey } from "./geo-cache";
+export {
+  readGeoCache,
+  writeGeoCache,
+  geoCacheKey,
+  invalidateGeoCache,
+  dedupeGeoRequest,
+  getGeoCacheMetrics,
+} from "./geo-cache";
+export { LocationRepository } from "../repositories/location-repository";
+export { getProviderFor } from "../providers";
 export {
   listRecentLocations,
   pushRecentLocation,

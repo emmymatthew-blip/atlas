@@ -11,6 +11,21 @@
 
 ---
 
+## 2026-07-19 — Location feature architecture refactor
+
+### Architecture
+- Introduced `LocationRepository` (Prisma isolated from GeoService)
+- Split GeoService into `services/internal/*` modules; public `GeoService` API unchanged
+- Capability-based `getProviderFor(capability)` provider selection
+- Timezone pipeline: provider → stored → country (never overwrite valid stored TZ)
+- GeoCache: request dedupe, metrics, invalidation helpers
+- Extracted AtlasLocationPicker hooks under `src/features/location/hooks/`
+
+### Breaking changes
+- None — APIs, routes, UX preserved
+
+---
+
 ## 2026-07-19 — MCP Environment Audit & Standardization
 
 ### Documentation

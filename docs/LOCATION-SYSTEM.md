@@ -15,24 +15,37 @@ Atlas owns location intelligence, businesses, discoveries, search ranking, and r
 ## Architecture
 
 ```
-AtlasLocationPicker / APIs
+UI Components (AtlasLocationPicker + hooks)
         ↓
-   GeoService
+API Routes (/api/v1/locations/*)
         ↓
-  GeoProvider (interface)
+GeoService (orchestrator)
         ↓
- GoogleMapsProvider | MapboxProvider | OpenStreetMapProvider | HEREProvider
+LocationRepository          GeoProvider (capability-selected)
+        ↓                          ↓
+     Prisma              Google / Mapbox / OSM / HERE
 ```
 
-Application code talks to **`GeoService` only**.
+Application code talks to **`GeoService` only**. UI never calls providers. GeoService never talks to Prisma directly.
 
 | Path | Role |
 | --- | --- |
-| `src/features/location/providers/` | Provider interface + implementations |
-| `src/features/location/services/geo-service.ts` | Autocomplete, resolve, reverse, nearby, map-area |
-| `src/features/location/services/geo-cache.ts` | Multi-type TTL cache |
-| `src/features/location/lib/` | Recent, saved, city context, map-area, analytics |
+| `src/features/location/providers/` | Provider interface + `getProviderFor(capability)` |
+| `src/features/location/repositories/location-repository.ts` | Prisma persistence (Location / Place) |
+| `src/features/location/services/geo-service.ts` | Public orchestrator API |
+| `src/features/location/services/internal/` | autocomplete, resolve, reverse, nearby, normalizer |
+| `src/features/location/services/geo-cache.ts` | TTL cache + memory + request dedupe |
+| `src/features/location/lib/` | Helpers: timezone, icons, distance, selection, country |
+| `src/features/location/hooks/` | Picker hooks (search, current, nearby, saved, recent, offline) |
 | `src/features/create/components/atlas-location-picker.tsx` | Premium picker UI |
+
+### Timezone resolution
+
+1. Provider timezone  
+2. Stored Atlas timezone  
+3. Country fallback  
+
+Never overwrite a valid stored timezone on persist.
 
 ---
 

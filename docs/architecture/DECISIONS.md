@@ -119,6 +119,19 @@
 
 ---
 
+## ADR-009 — Location repository + GeoService internal modules
+
+| Field | Value |
+| --- | --- |
+| **Date** | 2026-07-19 |
+| **Status** | Accepted |
+| **Reason** | GeoService had grown into orchestration + Prisma + helpers in one file (~880 LOC). Separation improves testability and keeps the public GeoService surface stable. |
+| **Alternatives considered** | Leave monolith; extract only repository without splitting use-cases |
+| **Impact** | `LocationRepository` owns Prisma; `services/internal/*` own autocomplete/resolve/reverse/nearby; `getProviderFor` selects by capability; picker logic lives in hooks |
+| **Future implications** | Map mode, routing, geofencing, and new providers plug into GeoService/Provider without UI or Prisma coupling |
+
+---
+
 ## Template for new ADRs
 
 ```markdown

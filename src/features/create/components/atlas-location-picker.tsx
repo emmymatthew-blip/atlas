@@ -32,20 +32,19 @@ import type {
   LocationSuggestion,
 } from "@/features/location/types/geo";
 import {
-  listRecentLocations,
-  pushRecentLocation,
-} from "@/features/location/lib/recent-locations";
-import {
-  listSavedLocations,
   savedSlotMeta,
-  setSavedLocation,
   type SavedLocationSlot,
 } from "@/features/location/lib/saved-locations";
-import {
-  getCityContext,
-  setCityContext,
-} from "@/features/location/lib/city-context";
+import { setCityContext } from "@/features/location/lib/city-context";
 import { trackGeoEvent } from "@/features/location/lib/geo-analytics";
+import {
+  useCurrentLocation,
+  useLocationSearch,
+  useNearbyLocations,
+  useOfflineLocation,
+  useRecentLocations,
+  useSavedLocations,
+} from "@/features/location/hooks";
 
 export type { AtlasLocationValue };
 
@@ -59,17 +58,6 @@ type AtlasLocationPickerProps = {
   onSelected?: (value: AtlasLocationValue) => void;
   showCurrentLocation?: boolean;
 };
-
-type PermissionUi = "idle" | "prompt" | "granted" | "denied" | "unsupported";
-
-type NearbyCategory = { id: string; label: string; query: string };
-
-function newSessionToken() {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
 
 function formatDistance(km: number | null | undefined) {
   if (km == null || !Number.isFinite(km)) return null;
@@ -159,141 +147,86 @@ export function AtlasLocationPicker({
 }: AtlasLocationPickerProps) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const sessionTokenRef = useRef(newSessionToken());
-  const [query, setQuery] = useState("");
-  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [resolving, setResolving] = useState(false);
-  const [locating, setLocating] = useState(false);
   const [editing, setEditing] = useState(!value?.locationId);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [source, setSource] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [permission, setPermission] = useState<PermissionUi>("idle");
-  const [isOffline, setIsOffline] = useState(false);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
-    null,
-  );
-  const [cityLabel, setCityLabel] = useState<string | null>(null);
-  const [recent, setRecent] = useState(listRecentLocations);
-  const [saved, setSaved] = useState(listSavedLocations);
-  const [nearby, setNearby] = useState<LocationSuggestion[]>([]);
-  const [nearbyCategories, setNearbyCategories] = useState<NearbyCategory[]>(
-    [],
-  );
   const [nearbyQuery, setNearbyQuery] = useState<string | null>(null);
-  const [nearbyLoading, setNearbyLoading] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(12);
+  const applySelectionRef = useRef<
+    (selection: AtlasGeoSelection, meta?: { via?: string }) => void
+  >(() => undefined);
+  const loadNearbyRef = useRef<
+    (origin: { lat: number; lng: number }, q?: string | null) => Promise<void>
+  >(async () => undefined);
+
+  const { isOffline } = useOfflineLocation();
+  const { recent, pushRecent } = useRecentLocations();
+  const { saved, saveAs } = useSavedLocations();
+
+  const current = useCurrentLocation({
+    onResolved: (selection, meta) => applySelectionRef.current(selection, meta),
+    onLocated: (origin) => {
+      void loadNearbyRef.current(origin);
+    },
+  });
+
+  const {
+    locating,
+    permission,
+    coords,
+    cityLabel,
+    setCityLabel,
+    requestCurrentLocation,
+    setError: setCurrentError,
+  } = current;
+
+  const search = useLocationSearch({
+    coords,
+    cityLabel,
+  });
+
+  const {
+    query,
+    setQuery,
+    suggestions,
+    loading,
+    resolving,
+    source,
+    error,
+    setError,
+    activeIndex,
+    setActiveIndex,
+    visibleCount,
+    setVisibleCount,
+    resetSession,
+    resolveSuggestion: resolveSuggestionBase,
+    prefetchSuggestion,
+    clearSuggestions,
+  } = search;
+
+  const { nearby, nearbyCategories, nearbyLoading, loadNearby } =
+    useNearbyLocations({
+      coords,
+      query,
+      nearbyQuery,
+    });
+
+  loadNearbyRef.current = loadNearby;
+
+  const displayError = error ?? current.error;
 
   useEffect(() => {
     setEditing(!value?.locationId);
   }, [value?.locationId]);
-
-  useEffect(() => {
-    const ctx = getCityContext();
-    if (ctx?.latitude != null && ctx.longitude != null) {
-      setCoords({ lat: ctx.latitude, lng: ctx.longitude });
-      setCityLabel(ctx.city ?? ctx.label);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sync = () => {
-      const offline = !navigator.onLine;
-      setIsOffline(offline);
-      if (offline) trackGeoEvent("geo_offline_mode");
-    };
-    sync();
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setPermission("unsupported");
-      return;
-    }
-    if (!navigator.permissions?.query) {
-      setPermission("prompt");
-      return;
-    }
-    void navigator.permissions
-      .query({ name: "geolocation" })
-      .then((status) => {
-        const apply = () => {
-          if (status.state === "granted") {
-            setPermission("granted");
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                setCoords({
-                  lat: pos.coords.latitude,
-                  lng: pos.coords.longitude,
-                });
-              },
-              () => undefined,
-              { maximumAge: 120_000, timeout: 8000 },
-            );
-          } else if (status.state === "denied") setPermission("denied");
-          else setPermission("prompt");
-        };
-        apply();
-        status.onchange = apply;
-      })
-      .catch(() => setPermission("prompt"));
-  }, []);
-
-  const loadNearby = useCallback(
-    async (origin: { lat: number; lng: number }, q?: string | null) => {
-      setNearbyLoading(true);
-      try {
-        const params = new URLSearchParams({
-          lat: String(origin.lat),
-          lng: String(origin.lng),
-        });
-        if (q) params.set("q", q);
-        const response = await fetch(`/api/v1/locations/nearby?${params}`);
-        const payload = await response.json();
-        if (response.ok && payload.success) {
-          setNearby(payload.data.suggestions ?? []);
-          setNearbyCategories(payload.data.categories ?? []);
-          trackGeoEvent("geo_nearby_search", {
-            result_count: payload.data.suggestions?.length ?? 0,
-            source: payload.data.source ?? null,
-          });
-        }
-      } catch {
-        // keep prior nearby
-      } finally {
-        setNearbyLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!coords || query.trim().length >= 2) return;
-    void loadNearby(coords, nearbyQuery);
-  }, [coords, nearbyQuery, query, loadNearby]);
 
   const applySelection = useCallback(
     (selection: AtlasGeoSelection, meta?: { via?: string }) => {
       const next = toValue(selection);
       onChange(next);
       onSelected?.(next);
-      pushRecentLocation(next);
-      setRecent(listRecentLocations());
-      setQuery("");
-      setSuggestions([]);
-      setActiveIndex(-1);
+      pushRecent(next);
+      clearSuggestions();
       setError(null);
+      setCurrentError(null);
       setEditing(false);
-      sessionTokenRef.current = newSessionToken();
+      resetSession();
 
       if (selection.city || selection.country) {
         setCityContext({
@@ -319,223 +252,25 @@ export function AtlasLocationPicker({
         });
       }
     },
-    [onChange, onSelected],
+    [
+      onChange,
+      onSelected,
+      pushRecent,
+      clearSuggestions,
+      setError,
+      setCurrentError,
+      resetSession,
+      setCityLabel,
+    ],
   );
 
-  const loadSuggestions = useCallback(
-    async (q: string) => {
-      if (q.trim().length < 2) {
-        setSuggestions([]);
-        setSource(null);
-        return;
-      }
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setLoading(true);
-      setError(null);
-      trackGeoEvent("geo_manual_search", { query_length: q.trim().length });
-      try {
-        const params = new URLSearchParams({
-          q: q.trim(),
-          sessionToken: sessionTokenRef.current,
-        });
-        if (coords) {
-          params.set("lat", String(coords.lat));
-          params.set("lng", String(coords.lng));
-        }
-        if (cityLabel) params.set("city", cityLabel);
-        const response = await fetch(
-          `/api/v1/locations/autocomplete?${params}`,
-          { signal: controller.signal },
-        );
-        const payload = await response.json();
-        if (controller.signal.aborted) return;
-        if (response.ok && payload.success) {
-          const rows = payload.data.suggestions ?? [];
-          setSuggestions(rows);
-          setSource(payload.data.source ?? null);
-          setVisibleCount(12);
-          setActiveIndex(-1);
-          if (rows.length === 0) {
-            trackGeoEvent("geo_empty_results", {
-              query_length: q.trim().length,
-            });
-          }
-          if (
-            payload.data.source === "atlas" ||
-            payload.data.source === "offline"
-          ) {
-            trackGeoEvent("geo_offline_mode", {
-              source: payload.data.source,
-            });
-          }
-        } else {
-          setSuggestions([]);
-          setError(payload?.error?.message ?? "Search failed");
-        }
-      } catch (error) {
-        if ((error as Error)?.name === "AbortError") return;
-        setSuggestions([]);
-        setError("Location search unavailable — using offline sources.");
-        setSource("offline");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    },
-    [coords, cityLabel],
-  );
-
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      void loadSuggestions(query);
-    }, query ? 280 : 0);
-    return () => window.clearTimeout(handle);
-  }, [query, loadSuggestions]);
+  applySelectionRef.current = applySelection;
 
   async function resolveSuggestion(
     suggestion: LocationSuggestion,
     via: "autocomplete" | "nearby" | "recent" | "saved" = "autocomplete",
   ) {
-    setResolving(true);
-    setError(null);
-    if (via === "autocomplete") {
-      trackGeoEvent("geo_autocomplete_clicked", {
-        location_id: suggestion.locationId,
-      });
-    } else if (via === "recent") {
-      trackGeoEvent("geo_recent_selected", {
-        location_id: suggestion.locationId,
-      });
-    } else if (via === "saved") {
-      trackGeoEvent("geo_saved_selected", {
-        location_id: suggestion.locationId,
-      });
-    } else if (via === "nearby") {
-      trackGeoEvent("geo_nearby_search", { source: "chip_result" });
-    }
-
-    try {
-      if (suggestion.locationId && !suggestion.providerPlaceId) {
-        applySelection({
-          locationId: suggestion.locationId,
-          placeId: suggestion.placeId,
-          label: suggestion.label,
-          formattedAddress: suggestion.secondaryLabel,
-          latitude: suggestion.latitude ?? null,
-          longitude: suggestion.longitude ?? null,
-          source: "atlas",
-          isPlace: Boolean(suggestion.placeId),
-        });
-        return;
-      }
-
-      const response = await fetch("/api/v1/locations/resolve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          providerPlaceId: suggestion.providerPlaceId,
-          provider:
-            suggestion.provider === "atlas" ? null : suggestion.provider,
-          googlePlaceId:
-            suggestion.provider === "google"
-              ? suggestion.providerPlaceId
-              : null,
-          locationId: suggestion.locationId,
-          placeId: suggestion.placeId,
-          sessionToken: sessionTokenRef.current,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) {
-        setError(payload?.error?.message ?? "Could not resolve location");
-        return;
-      }
-      applySelection(payload.data.selection as AtlasGeoSelection);
-    } catch {
-      setError("Could not resolve location");
-    } finally {
-      setResolving(false);
-    }
-  }
-
-  function prefetchSuggestion(suggestion: LocationSuggestion) {
-    if (!suggestion.providerPlaceId || suggestion.provider === "atlas") return;
-    void fetch("/api/v1/locations/prefetch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        providerPlaceId: suggestion.providerPlaceId,
-        provider: suggestion.provider,
-        sessionToken: sessionTokenRef.current,
-      }),
-    }).catch(() => undefined);
-  }
-
-  function requestCurrentLocation() {
-    if (!navigator.geolocation) {
-      setPermission("unsupported");
-      setError(
-        "Location is not supported in this browser. Search manually instead.",
-      );
-      return;
-    }
-
-    setLocating(true);
-    setError(null);
-
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        setPermission("granted");
-        trackGeoEvent("geo_permission_granted");
-        const origin = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        };
-        setCoords(origin);
-        try {
-          const response = await fetch("/api/v1/locations/reverse", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              latitude: origin.lat,
-              longitude: origin.lng,
-            }),
-          });
-          const payload = await response.json();
-          if (!response.ok || !payload.success) {
-            setError(
-              payload?.error?.message ??
-                "Could not resolve your current location. Search manually.",
-            );
-            return;
-          }
-          applySelection(payload.data.selection as AtlasGeoSelection, {
-            via: "current",
-          });
-          void loadNearby(origin);
-        } catch {
-          setError(
-            "Could not resolve your current location. Search manually.",
-          );
-        } finally {
-          setLocating(false);
-        }
-      },
-      (geoError) => {
-        setLocating(false);
-        if (geoError.code === geoError.PERMISSION_DENIED) {
-          setPermission("denied");
-          trackGeoEvent("geo_permission_denied");
-          setError(null);
-        } else {
-          setError(
-            "Could not read your location. Check signal and try again, or search manually.",
-          );
-        }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60_000 },
-    );
+    await resolveSuggestionBase(suggestion, via, applySelection);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -551,19 +286,13 @@ export function AtlasLocationPicker({
       event.preventDefault();
       void resolveSuggestion(list[activeIndex]!, "autocomplete");
     } else if (event.key === "Escape") {
-      setSuggestions([]);
-      setActiveIndex(-1);
+      clearSuggestions();
     }
   }
 
   function saveCurrentAs(slot: SavedLocationSlot) {
     if (!value?.locationId) return;
-    setSavedLocation(slot, value);
-    setSaved(listSavedLocations());
-    trackGeoEvent("geo_saved_selected", {
-      location_id: value.locationId,
-      source: slot,
-    });
+    saveAs(slot, value);
   }
 
   const busy = loading || resolving || locating;
@@ -803,9 +532,9 @@ export function AtlasLocationPicker({
             ) : null}
           </div>
 
-          {error ? (
+          {displayError ? (
             <p className="text-xs text-destructive" role="alert">
-              {error}
+              {displayError}
             </p>
           ) : null}
 
@@ -831,8 +560,7 @@ export function AtlasLocationPicker({
                             });
                             onChange(item);
                             onSelected?.(item);
-                            pushRecentLocation(item);
-                            setRecent(listRecentLocations());
+                            pushRecent(item);
                             setEditing(false);
                           }}
                         >
@@ -871,8 +599,7 @@ export function AtlasLocationPicker({
                           });
                           onChange(item);
                           onSelected?.(item);
-                          pushRecentLocation(item);
-                          setRecent(listRecentLocations());
+                          pushRecent(item);
                           setEditing(false);
                         }}
                       >
